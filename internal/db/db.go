@@ -81,6 +81,7 @@ func (s *Store) Migrate(ctx context.Context) error {
     );
     CREATE INDEX IF NOT EXISTS idx_devices_tenant ON devices(tenant);
     CREATE INDEX IF NOT EXISTS idx_devices_last_seen ON devices(last_seen DESC);
+    CREATE INDEX IF NOT EXISTS idx_devices_tenant_id ON devices(tenant, id);
     `
     ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
     defer cancel()

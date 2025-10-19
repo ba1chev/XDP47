@@ -27,6 +27,7 @@ services:
       XDP47_SCHED_GRACE: ${XDP47_SCHED_GRACE:-3m}
       XDP47_SCHED_REQUIRE_OK: ${XDP47_SCHED_REQUIRE_OK:-false}
       XDP47_SCHED_SKIP_OFFLINE: ${XDP47_SCHED_SKIP_OFFLINE:-true}
+      XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
     ports:
       - "8080:8080"
     depends_on:
@@ -41,8 +42,11 @@ services:
       XDP47_CONTROL_URL: "http://control:8080"
       XDP47_TENANT: "demo-tenant"
       XDP47_DEVICE_LABELS: "store=sofia-01,role=kiosk,track=canary-only"
+      XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
     depends_on:
       - control
+    volumes:
+      - xdp47_agent1:/var/lib/xdp47 
 
   agent2:
     build:
@@ -52,8 +56,13 @@ services:
       XDP47_CONTROL_URL: "http://control:8080"
       XDP47_TENANT: "demo-tenant"
       XDP47_DEVICE_LABELS: "store=sofia-02,role=kiosk"
+      XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
     depends_on:
       - control
+    volumes:
+      - xdp47_agent2:/var/lib/xdp47 
 
 volumes:
   pgdata:
+  xdp47_agent1:                       
+  xdp47_agent2:  

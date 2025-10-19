@@ -17,11 +17,19 @@ func getenv(k, def string) string {
     return v
 }
 
+func addAuth(req *http.Request, token string) {
+    if token != "" {
+        req.Header.Set("Authorization", "Bearer "+token)
+    }
+}
+
+
 func main() {
     control := getenv("XDP47_CONTROL_URL", "http://127.0.0.1:8080")
     tenant := getenv("XDP47_TENANT", "demo-tenant")
     deviceID := getenv("XDP47_DEVICE_ID", "")
     labelStr := getenv("XDP47_DEVICE_LABELS", "store=demo,role=kiosk")
+    agentToken := os.Getenv("XDP47_AGENT_TOKEN")
 
     labels := map[string]string{}
     for _, kv := range strings.Split(labelStr, ",") {
@@ -32,11 +40,18 @@ func main() {
         }
     }
 
+    client := &http.Client{ Timeout: 5 * time.Second }
+
     if deviceID == "" {
         // claim
         body := map[string]interface{}{"tenant": tenant, "labels": labels}
         buf, _ := json.Marshal(body)
-        resp, err := http.Post(control+"/api/devices/claim", "application/json", bytes.NewReader(buf))
+        
+        req, _ := http.NewRequest("POST", control+"/api/devices/claim", bytes.NewReader(buf))
+        req.Header.Set("Content-Type", "application/json")
+        addAuth(req, agentToken)
+        resp, err := client.Do(req)
+
         if err != nil { log.Fatalf("claim error: %v", err) }
         defer resp.Body.Close()
         var out map[string]string
@@ -47,7 +62,7 @@ func main() {
     }
 
     // heartbeat loop (every 5s)
-    client := &http.Client{ Timeout: 5 * time.Second }
+
     for {
         hb := map[string]interface{}{
             "ts":   time.Now().UTC().Format(time.RFC3339Nano),
@@ -57,9 +72,12 @@ func main() {
             "tags": map[string]string{"agent":"xdp47"},
         }
         buf, _ := json.Marshal(hb)
+        
         req, _ := http.NewRequest("POST", control+"/api/devices/"+deviceID+"/heartbeat", bytes.NewReader(buf))
         req.Header.Set("Content-Type", "application/json")
+        addAuth(req, agentToken) // <-- важното добавяне
         resp, err := client.Do(req)
+
         if err != nil {
             log.Printf("heartbeat error: %v", err)
         } else {

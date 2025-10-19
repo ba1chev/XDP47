@@ -37,6 +37,8 @@ var store *xdb.Store
 func main() {
     // DB connect (optional, with retry)
     dbURL := os.Getenv("XDP47_DB_URL")
+    agentToken := os.Getenv("XDP47_AGENT_TOKEN")
+
     if dbURL != "" {
         ctx := context.Background()
         var err error
@@ -65,35 +67,56 @@ func main() {
         addr = ":8080"
     }
 
+    mustAuth := func(next http.Handler) http.Handler {
+        return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+            const prefix = "Bearer "
+            auth := r.Header.Get("Authorization")
+            if agentToken == "" || !strings.HasPrefix(auth, prefix) || auth[len(prefix):] != agentToken {
+                http.Error(w, "unauthorized", http.StatusUnauthorized)
+                return
+            }
+            next.ServeHTTP(w, r)
+        })
+    }
+
     r := chi.NewRouter()
     r.Use(middleware.RequestID)
     r.Use(middleware.Logger)
     r.Use(middleware.Recoverer)
-    r.Get ("/api/rollouts/{id}/runs",  getRolloutRuns)
-    r.Post("/api/rollouts/{id}:retry", retryRollout)
 
 
+    // ➌ ОТТУК НАДОЛУ: замени старите routes с тези
+
+    // healthz (публичен)
     r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
         w.WriteHeader(http.StatusOK)
         _, _ = w.Write([]byte("ok"))
     })
 
-    // Devices
+    // Devices (GET публичен)
     r.Get("/api/devices", listDevices)
-    r.Post("/api/devices/claim", claimHandler)
-    r.Post("/api/devices/{id}/heartbeat", heartbeatHandler)
+
+    // ЗАЩИТЕНИ device POST-ове
+    r.With(mustAuth).Post("/api/devices/claim", claimHandler)
+    r.With(mustAuth).Post("/api/devices/{id}/heartbeat", heartbeatHandler)
+
+    // SSE metrics (може да остане публичен или да го заключиш – по избор)
     r.Get("/api/devices/{id}/metrics/stream", sseMetrics)
 
     // Rollouts
-    r.Get("/api/rollouts", listRollouts)
-    r.Post("/api/rollouts", createRollout)
-    r.Post("/api/rollouts/{id}:simulate", simulateRollout)
+    r.Get("/api/rollouts", listRollouts)                        // публичен GET
+    r.With(mustAuth).Post("/api/rollouts", createRollout)       // защитен POST (по желание)
+    r.Post("/api/rollouts/{id}:simulate", simulateRollout)      // ако искаш защитa, сложи r.With(mustAuth) и тук
 
-    // Scheduler start (РїРѕРґРґСЉСЂР¶Р°РјРµ Рё РґРІР°С‚Р° РїСЉС‚СЏ)
-    r.Post("/api/rollouts/{id}:start", startRollout)
-    r.Post("/api/rollouts/{id}/start", startRollout)
+    // Scheduler start – имаш два пътя; и двата защитени
+    r.With(mustAuth).Post("/api/rollouts/{id}:start", startRollout)
+    r.With(mustAuth).Post("/api/rollouts/{id}/start", startRollout)
 
-    // UI
+    // Runs и Retry
+    r.Get("/api/rollouts/{id}/runs", getRolloutRuns)            // GET може да е публичен
+    r.With(mustAuth).Post("/api/rollouts/{id}:retry", retryRollout)
+
+    // UI (публични)
     r.Get("/ui/devices", uiDevices)
     r.Get("/ui/rollouts", uiRollouts)
 
@@ -143,6 +166,17 @@ func parseBoolEnv(key string, def bool) bool {
     }
     return def
 }
+
+type jlog map[string]any
+
+func logJSON(ctx context.Context, m jlog) {
+    if rid := middleware.GetReqID(ctx); rid != "" {
+        m["request_id"] = rid
+    }
+    b, _ := json.Marshal(m)
+    log.Print(string(b))
+}
+
 
 // --- devices handlers ---
 
@@ -264,6 +298,16 @@ func heartbeatHandler(w http.ResponseWriter, r *http.Request) {
         dv.LastSeen = q.TS
         dv.Health = status
     }
+
+    logJSON(r.Context(), jlog{
+        "msg":       "heartbeat",
+        "device_id": id,
+        "status":    status,
+        "ts":        q.TS,
+        "cpu":       q.CPU,
+        "mem":       q.MEM,
+        "tags":      q.Tags,
+    })
 
     w.Header().Set("Content-Type", "application/json")
     _ = json.NewEncoder(w).Encode(map[string]string{"ok": "true"})
@@ -609,6 +653,10 @@ func uiRollouts(w http.ResponseWriter, r *http.Request) {
 </style>
 </head><body><h1>Rollouts</h1>
 <div class="muted">Create -> Start -> observe status.</div>
+<div style="margin:8px 0;">
+  <input id="tok" placeholder="Bearer token" style="padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e5e7eb;">
+  <button onclick="saveTok()" style="margin-left:8px;">Save token</button>
+</div>
 <table><thead><tr><th>ID</th><th>Tenant</th><th>Artifact</th><th>Channel</th><th>Waves</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
 <tbody id="tbody"></tbody></table>
 <div id="toast" class="toast"></div>
@@ -619,8 +667,16 @@ function toast(msg){ $toast.textContent = msg; $toast.classList.add('show'); set
 
 function httpStart(id, btn){
   btn.disabled = true;
-  fetch('/api/rollouts/'+id+'/start', {method:'POST'}).then(function(res){
-    if(!res.ok){ return fetch('/api/rollouts/'+id+':start', {method:'POST'}); }
+  fetch('/api/rollouts/'+id+'/start', {
+    method:'POST',
+    headers: authHeaders()
+  }).then(function(res){
+    if(!res.ok){
+      return fetch('/api/rollouts/'+id+':start', {
+        method:'POST',
+        headers: authHeaders()
+      });
+    }
     return res;
   }).then(function(res){
     if(!res.ok){ return res.text().then(function(t){ throw new Error(t || ('HTTP '+res.status)); }); }
@@ -632,7 +688,10 @@ function httpStart(id, btn){
 
 function httpRetry(id, btn){
   btn.disabled = true;
-  fetch('/api/rollouts/'+id+':retry', {method:'POST'}).then(function(res){
+  fetch('/api/rollouts/'+id+':retry', {
+    method:'POST',
+    headers: authHeaders()
+  }).then(function(res){
     if(!res.ok){ return res.text().then(function(t){ throw new Error(t || ('HTTP '+res.status)); }); }
     return res.json();
   }).then(function(data){
@@ -687,6 +746,20 @@ function load(){
     $tbody.innerHTML = arr.map(row).join('');
   });
 }
+function getTok(){ return localStorage.getItem('xdp47_token') || ''; }
+function authHeaders(){
+  const t = getTok();
+  return t ? { 'Authorization': 'Bearer '+t } : {};
+}
+function saveTok(){
+  const v = document.getElementById('tok').value.trim();
+  if(v){ localStorage.setItem('xdp47_token', v); toast('Token saved'); }
+  else { localStorage.removeItem('xdp47_token'); toast('Token cleared'); }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const t = getTok(); if(t) document.getElementById('tok').value = t;
+});
+
 load(); setInterval(load, 5000);
 </script></body></html>`
     w.Header().Set("Content-Type", "text/html; charset=utf-8")
