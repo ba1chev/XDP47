@@ -188,6 +188,9 @@ func listDevices(w http.ResponseWriter, r *http.Request) {
             return
         }
         w.Header().Set("Content-Type", "application/json")
+        w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+        w.Header().Set("Pragma", "no-cache")
+        w.Header().Set("Expires", "0")
         _ = json.NewEncoder(w).Encode(rows)
         return
     }
@@ -215,9 +218,14 @@ func listDevices(w http.ResponseWriter, r *http.Request) {
         }
         return out[i].LastSeen.After(out[j].LastSeen)
     })
+
     w.Header().Set("Content-Type", "application/json")
+    w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+    w.Header().Set("Pragma", "no-cache")
+    w.Header().Set("Expires", "0")
     _ = json.NewEncoder(w).Encode(out)
 }
+
 
 func claimHandler(w http.ResponseWriter, r *http.Request) {
     type req struct {
@@ -598,40 +606,59 @@ func uiDevices(w http.ResponseWriter, r *http.Request) {
     </thead>
     <tbody id="tbody"></tbody>
   </table>
-  <script>
-    const $tbody = document.getElementById('tbody');
-    const $now = document.getElementById('now');
-    const REFRESH = 5000;
-    function pill(h){
-      const cls = (h||'unknown').toLowerCase();
-      return '<span class="pill '+cls+'">'+(h||'unknown')+'</span>';
-    }
-    function fmtLabels(labels){
-      if(!labels) return '';
-      return '<span class="labels">'+Object.entries(labels).map(([k,v])=>k+'='+v).join(' ')+'</span>';
-    }
-    function fmtTime(s){
-      try{ const d=new Date(s); return d.toLocaleString(); }catch(e){ return s; }
-    }
-    async function load(){
-      $now.textContent = new Date().toLocaleTimeString();
-      const res = await fetch('/api/devices');
+<script>
+  const $tbody = document.getElementById('tbody');
+  const $now = document.getElementById('now');
+  const REFRESH = 5000; // можеш да намалиш на 2000 за по-живо
+
+  // тикър за часовника – независим от fetch-а
+  setInterval(() => {
+    $now.textContent = new Date().toLocaleTimeString();
+  }, 1000);
+
+  let inFlight = null;
+
+  async function load(){
+    try{
+      // отменя предишна заявка, ако още върви (за да няма застъпване)
+      if (inFlight) { inFlight.abort(); }
+      inFlight = new AbortController();
+
+      const res = await fetch('/api/devices', { cache: 'no-store', signal: inFlight.signal });
+      if(!res.ok){ throw new Error('HTTP '+res.status); }
       const arr = await res.json();
+
       $tbody.innerHTML = arr.map(d => (
         '<tr>'+
-        '<td>'+d.id+'</td>'+
-        '<td>'+d.tenant+'</td>'+
-        '<td>'+fmtLabels(d.labels)+'</td>'+
-        '<td>'+fmtTime(d.last_seen)+'</td>'+
-        '<td>'+pill(d.health||d.status)+'</td>'+
-        '<td>'+(d.version||'')+'</td>'+
-        '<td>'+(d.channel||'')+'</td>'+
+          '<td>'+d.id+'</td>'+
+          '<td>'+d.tenant+'</td>'+
+          '<td>'+fmtLabels(d.labels)+'</td>'+
+          '<td>'+fmtTime(d.last_seen)+'</td>'+
+          '<td>'+pill(d.health||d.status)+'</td>'+
+          '<td>'+(d.version||'')+'</td>'+
+          '<td>'+(d.channel||'')+'</td>'+
         '</tr>'
       )).join('');
+    }catch(e){
+      console.error('load /api/devices failed:', e);
     }
-    load();
-    setInterval(load, REFRESH);
-  </script>
+  }
+
+  function pill(h){
+    const cls = (h||'unknown').toLowerCase();
+    return '<span class="pill '+cls+'">'+(h||'unknown')+'</span>';
+  }
+  function fmtLabels(labels){
+    if(!labels) return '';
+    return '<span class="labels">'+Object.entries(labels).map(([k,v])=>k+'='+v).join(' ')+'</span>';
+  }
+  function fmtTime(s){
+    try{ const d = new Date(s); return d.toLocaleString(); }catch(e){ return s; }
+  }
+
+  load();
+  setInterval(load, REFRESH);
+</script>
 </body>
 </html>`
     w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -647,35 +674,113 @@ func uiRollouts(w http.ResponseWriter, r *http.Request) {
   .muted{color:#9aa0a6}.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:#2a2f3a}
   button{background:#1f6feb;color:#fff;border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
   button[disabled]{opacity:.6;cursor:not-allowed}
+  input,select,textarea{padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e5e7eb}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+  .row > *{min-width:160px}
   .row-actions{display:flex;gap:8px}
+  .card{border:1px solid #334155;border-radius:10px;padding:12px;margin:12px 0;background:#0f172a}
   .toast{position:fixed;right:16px;bottom:16px;background:#1f2937;color:#e5e7eb;padding:10px 14px;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,.3);opacity:0;transform:translateY(10px);transition:.2s}
   .toast.show{opacity:1;transform:translateY(0)}
 </style>
 </head><body><h1>Rollouts</h1>
 <div class="muted">Create -> Start -> observe status.</div>
-<div style="margin:8px 0;">
-  <input id="tok" placeholder="Bearer token" style="padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e5e7eb;">
-  <button onclick="saveTok()" style="margin-left:8px;">Save token</button>
+
+<!-- Token -->
+<div class="row" style="align-items:center">
+  <input id="tok" placeholder="Bearer token">
+  <button onclick="saveTok()">Save token</button>
 </div>
+
+<!-- Create Rollout -->
+<div class="card">
+  <b>Create rollout</b>
+  <div class="row">
+    <input id="tenant" placeholder="tenant" value="demo-tenant">
+    <input id="artifact" placeholder="artifact (e.g. app:v2.1.2)">
+    <select id="channel">
+      <option value="">(no channel)</option>
+      <option value="dev">dev</option>
+      <option value="canary" selected>canary</option>
+      <option value="prod">prod</option>
+    </select>
+    <input id="waves" type="number" min="1" step="1" value="2" placeholder="waves">
+  </div>
+  <div class="row" style="width:100%">
+    <textarea id="selector" rows="3" style="flex:1" placeholder="selector (key=value, по ред или със запетаи)
+role=kiosk
+store=sofia-01"></textarea>
+  </div>
+  <div class="row">
+    <button onclick="createRollout()">Create</button>
+  </div>
+</div>
+
 <table><thead><tr><th>ID</th><th>Tenant</th><th>Artifact</th><th>Channel</th><th>Waves</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
 <tbody id="tbody"></tbody></table>
+
 <div id="toast" class="toast"></div>
 <script>
 var $tbody = document.getElementById('tbody');
 var $toast = document.getElementById('toast');
-function toast(msg){ $toast.textContent = msg; $toast.classList.add('show'); setTimeout(function(){ $toast.classList.remove('show'); }, 2000); }
+
+function toast(msg){ $toast.textContent = msg; $toast.classList.add('show'); setTimeout(function(){ $toast.classList.remove('show'); }, 1800); }
+
+function getTok(){ return localStorage.getItem('xdp47_token') || ''; }
+function authHeaders(){
+  const t = getTok();
+  return t ? { 'Authorization': 'Bearer '+t, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+}
+function saveTok(){
+  const v = document.getElementById('tok').value.trim();
+  if(v){ localStorage.setItem('xdp47_token', v); toast('Token saved'); }
+  else { localStorage.removeItem('xdp47_token'); toast('Token cleared'); }
+}
+
+// parse selector textarea -> object {k:v}
+function parseSelector(s){
+  const out = {};
+  if(!s) return out;
+  // split by newline or comma
+  s.split(/[\n,]+/).map(x => x.trim()).filter(Boolean).forEach(pair => {
+    const i = pair.indexOf('=');
+    if(i > 0){
+      const k = pair.slice(0,i).trim();
+      const v = pair.slice(i+1).trim();
+      if(k) out[k] = v;
+    }
+  });
+  return out;
+}
+
+function createRollout(){
+  const tenant = document.getElementById('tenant').value.trim();
+  const artifact = document.getElementById('artifact').value.trim();
+  const channel = document.getElementById('channel').value.trim();
+  const waves = Math.max(1, parseInt(document.getElementById('waves').value || "1", 10));
+  const selector = parseSelector(document.getElementById('selector').value);
+
+  if(!tenant){ toast('tenant is required'); return; }
+
+  const body = JSON.stringify({ tenant, artifact, channel, selector, waves });
+
+  fetch('/api/rollouts', { method:'POST', headers: authHeaders(), body })
+    .then(res => {
+      if(!res.ok) return res.text().then(t => { throw new Error(t || ('HTTP '+res.status)); });
+      return res.json();
+    })
+    .then(data => {
+      toast('Created: '+(data.id||'ok'));
+      load();
+    })
+    .catch(e => toast('Error: '+e.message));
+}
 
 function httpStart(id, btn){
   btn.disabled = true;
-  fetch('/api/rollouts/'+id+'/start', {
-    method:'POST',
-    headers: authHeaders()
-  }).then(function(res){
+  fetch('/api/rollouts/'+id+'/start', { method:'POST', headers: authHeaders() })
+  .then(function(res){
     if(!res.ok){
-      return fetch('/api/rollouts/'+id+':start', {
-        method:'POST',
-        headers: authHeaders()
-      });
+      return fetch('/api/rollouts/'+id+':start', { method:'POST', headers: authHeaders() });
     }
     return res;
   }).then(function(res){
@@ -688,10 +793,8 @@ function httpStart(id, btn){
 
 function httpRetry(id, btn){
   btn.disabled = true;
-  fetch('/api/rollouts/'+id+':retry', {
-    method:'POST',
-    headers: authHeaders()
-  }).then(function(res){
+  fetch('/api/rollouts/'+id+':retry', { method:'POST', headers: authHeaders() })
+  .then(function(res){
     if(!res.ok){ return res.text().then(function(t){ throw new Error(t || ('HTTP '+res.status)); }); }
     return res.json();
   }).then(function(data){
@@ -746,24 +849,14 @@ function load(){
     $tbody.innerHTML = arr.map(row).join('');
   });
 }
-function getTok(){ return localStorage.getItem('xdp47_token') || ''; }
-function authHeaders(){
-  const t = getTok();
-  return t ? { 'Authorization': 'Bearer '+t } : {};
-}
-function saveTok(){
-  const v = document.getElementById('tok').value.trim();
-  if(v){ localStorage.setItem('xdp47_token', v); toast('Token saved'); }
-  else { localStorage.removeItem('xdp47_token'); toast('Token cleared'); }
-}
 document.addEventListener('DOMContentLoaded', () => {
   const t = getTok(); if(t) document.getElementById('tok').value = t;
 });
-
 load(); setInterval(load, 5000);
 </script></body></html>`
     w.Header().Set("Content-Type", "text/html; charset=utf-8")
     _, _ = w.Write([]byte(html))
 }
+
 
 
