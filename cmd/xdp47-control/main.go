@@ -69,15 +69,21 @@ func main() {
 
     mustAuth := func(next http.Handler) http.Handler {
         return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+            // dev-friendly: ако няма токен в env → auth е изключен
+            if agentToken == "" {
+                next.ServeHTTP(w, r)
+                return
+            }
             const prefix = "Bearer "
             auth := r.Header.Get("Authorization")
-            if agentToken == "" || !strings.HasPrefix(auth, prefix) || auth[len(prefix):] != agentToken {
+            if !strings.HasPrefix(auth, prefix) || auth[len(prefix):] != agentToken {
                 http.Error(w, "unauthorized", http.StatusUnauthorized)
                 return
             }
             next.ServeHTTP(w, r)
         })
     }
+
 
     r := chi.NewRouter()
     r.Use(middleware.RequestID)
@@ -326,19 +332,26 @@ func heartbeatHandler(w http.ResponseWriter, r *http.Request) {
 // --- rollout details & retry ---
 
 func getRolloutRuns(w http.ResponseWriter, r *http.Request) {
-	if store == nil || !store.Enabled {
-		http.Error(w, "db store required", http.StatusPreconditionFailed)
-		return
-	}
-	id := chi.URLParam(r, "id")
-	rows, err := store.ListRolloutRuns(r.Context(), id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(rows)
+    if store == nil || !store.Enabled {
+        http.Error(w, "db store required", http.StatusPreconditionFailed)
+        return
+    }
+    id := chi.URLParam(r, "id")
+    rows, err := store.ListRolloutRuns(r.Context(), id)
+    if err != nil {
+        http.Error(w, err.Error(), http.StatusInternalServerError)
+        return
+    }
+
+    // ↓ анти-кеш хедъри
+    w.Header().Set("Content-Type", "application/json")
+    w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+    w.Header().Set("Pragma", "no-cache")
+    w.Header().Set("Expires", "0")
+
+    _ = json.NewEncoder(w).Encode(rows)
 }
+
 
 func retryRollout(w http.ResponseWriter, r *http.Request) {
 	if store == nil || !store.Enabled {
@@ -442,13 +455,25 @@ func listRollouts(w http.ResponseWriter, r *http.Request) {
             http.Error(w, err.Error(), http.StatusInternalServerError)
             return
         }
+        // ↓ анти-кеш хедъри
         w.Header().Set("Content-Type", "application/json")
+        w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+        w.Header().Set("Pragma", "no-cache")
+        w.Header().Set("Expires", "0")
+
         _ = json.NewEncoder(w).Encode(rows)
         return
     }
+
+    // in-memory fallback
     w.Header().Set("Content-Type", "application/json")
+    w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+    w.Header().Set("Pragma", "no-cache")
+    w.Header().Set("Expires", "0")
+
     _ = json.NewEncoder(w).Encode([]any{})
 }
+
 
 func createRollout(w http.ResponseWriter, r *http.Request) {
     var q rolloutReq
@@ -780,7 +805,7 @@ function httpStart(id, btn){
   fetch('/api/rollouts/'+id+'/start', { method:'POST', headers: authHeaders() })
   .then(function(res){
     if(!res.ok){
-      return fetch('/api/rollouts/'+id+':start', { method:'POST', headers: authHeaders() });
+      return fetch('/api/rollouts/'+id+':start', { method:'POST', headers: authHeaders(), cache: 'no-store' });
     }
     return res;
   }).then(function(res){
