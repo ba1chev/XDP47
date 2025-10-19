@@ -1,172 +1,235 @@
-# XDP47 - Edge Orchestrator for Retail/Kiosk Fleets (Go)
+# XDP47 — Minimal Edge Rollout Orchestrator (MVP)
 
-## 1) Summary (Business Need & Capabilities)
-Retail/HoReCa chains operate hundreds of edge devices (kiosks, POS, info-panels) across locations. Manual updates and reliability issues cause lost sales and high ops costs.  
-**Edge Orchestrator** is a centralized control plane + lightweight per-device agent that provides:
-- **Zero-touch provisioning** for new devices
-- **Version rollouts/rollbacks** of apps/containers
-- **Real-time observability** (CPU/IO/network, crashes, kernel signals via eBPF)
-- **Self-healing** (health checks, restart/rollback by policy)
-- **Security**: mTLS, signed artifacts, token rotation
-- **Multi-tenancy**: one control plane for multiple brands/clients
+**Status:** developer-friendly MVP  
+**Components:** Go control plane (REST + lightweight HTML UI), Go agent, PostgreSQL
 
-**Stack:** Go 1.22+, REST/gRPC, eBPF (cilium/ebpf), systemd D-Bus, containerd/k3s (optional), OpenTelemetry, PostgreSQL (control plane) + SQLite (agent).
+This MVP demonstrates a simple but realistic “device registry + rollout scheduler” for small fleets of kiosks/POS/edge nodes. It focuses on zero-touch device registration, periodic heartbeats, and wave-based rollouts with per-wave history. Security is simplified to a shared bearer token to keep local development fast.
 
 ---
 
-## 2) Roles (Actors)
-- **Anonymous/Viewer** – public status board (read-only)
-- **Operator** – manages devices, rollouts, policies, metrics/alerts
-- **Security Analyst** – artifact signatures, key rotations, compliance
-- **FinOps** – cost/savings view (downtime cost, energy windows)
-- **Tenant Admin** – per-tenant RBAC & user management
-- **Platform Admin** – global control plane admin (tenants, quotas, regions)
+## 1) What’s included (scope)
+
+**Implemented now**
+- Zero-touch claim: an agent registers and receives a stable `device_id`. The agent caches it on disk and reuses it across restarts.
+- Heartbeats: devices post health and timestamps on an interval.
+- Rollouts: create → start → execute in waves; each wave is recorded in `rollout_runs`; retry clones a rollout and starts it.
+- Scheduler controls: wave interval, heartbeat “grace” window, require “ok” health, and skip-offline behavior (all via environment).
+- Simple auth model for dev: public GETs; protected POSTs via a shared bearer token.
+- HTML UI: devices view with auto-refresh; rollouts view with create/start/retry/details.
+- Persistent storage: PostgreSQL tables for devices, rollouts, rollout_runs.
+- Logging: JSON logs with `request_id`; heartbeat logs include `device_id`.
+
+**Explicitly not included (by design, for this MVP)**
+- OIDC/SSO/RBAC, artifact registry and signing, policy engine and auto-rollback on health breaches, eBPF collectors/metrics dashboards, mTLS, reports/webhooks/remote exec. These can be phased in later.
 
 ---
 
-## 3) Main Use Cases / Scenarios
-| UC | Name | Description | Roles |
-|---|---|---|---|
-| 3.1 | **Zero-touch Registration** | Device boots, agent claims with a short-lived token, validates, and gets assigned tenant/location/labels. | Operator, Tenant Admin |
-| 3.2 | **Define Policy** | Declarative policies (health, restart/rollback, resource limits, maintenance windows). | Operator |
-| 3.3 | **Version Rollout** | Create rollout (waves, channels: dev/canary/prod), monitor, auto-rollback on SLO/health breach. | Operator |
-| 3.4 | **Live Monitoring** | Real-time metrics/events (SSE/WebSocket): CPU, PSI, IO latency, TCP retransmits, process exits (eBPF). | Operator |
-| 3.5 | **Incident & Recovery** | Auto-restart, pin to previous version, ticket + post-mortem bundle (artifact, logs, kernel events). | Operator, Security Analyst |
-| 3.6 | **Device Operations** | Filter by labels/locations; drain/cordon; guarded remote exec; change config channel. | Operator |
-| 3.7 | **Secrets & Artifacts** | Manage signed build artifacts, agent attestation, credential rotation. | Security Analyst, Admin |
-| 3.8 | **User Management** | CRUD users/roles/tenants; SSO (OIDC). | Tenant Admin, Platform Admin |
-| 3.9 | **Reports & Compliance** | Uptime/SLA, MTTR, changes/rollouts, incidents; export to SIEM. | Operator, Security Analyst, FinOps |
-| 3.10 | **Financial View** | Downtime cost, projected savings from automation/energy modes. | FinOps |
+## 2) High-level architecture
+
+**Control plane (Go):**
+- Chi router with middleware for request IDs, structured logging, recovery
+- REST endpoints for devices and rollouts
+- Scheduler that selects devices by label selector, splits them into waves, and writes per-wave run results
+- PostgreSQL store (migrations included)
+
+**Agent (Go):**
+- Reads env configuration
+- Claims a device if no cached ID is found, else reuses the cached ID
+- Sends heartbeats on a fixed interval with demo CPU/memory stats and health status
+
+**Dev-friendly auth:**
+- Shared token in env: `XDP47_AGENT_TOKEN`
+- Control plane checks `Authorization: Bearer <token>` on protected POST endpoints
+- Device/rollout listing endpoints remain public to simplify the UI during development
 
 ---
 
-## 4) Main Views (Frontend)
-| View | Description | URI |
-|---|---|---|
-| **Home** | Intro, CTA to add/register a device. | `/` |
-| **Devices** | List/filter/labels, status, version, location; actions: drain/rollback/exec. | `/devices` |
-| **Rollouts** | Create/manage rollouts; waves, channels, status, failure ratio. | `/rollouts` |
-| **Policies** | Define policies for health/auto-heal/resources/maintenance. | `/policies` |
-| **Dashboards** | Real-time metrics/events; drill-down by device/location. | `/dashboards` |
-| **Alerts** | Alerts/incidents, filters, integrations (email/webhook). | `/alerts` |
-| **Tenants/Users** | RBAC, invites, roles, SSO. | `/tenants`, `/users` |
-| **Reports** | Uptime/SLA, MTTR, changes, compliance (PDF/CSV). | `/reports` |
+## 3) Aggregates and core entities
+
+We model **two aggregates** in the MVP:
+
+1. **Device aggregate**  
+   - Identity: `device_id` (stable, cached by the agent)  
+   - Attributes: tenant, labels, status (health), last_seen, optional location, version, channel  
+   - Behaviors: claim, heartbeat update
+
+2. **Rollout aggregate**  
+   - Identity: `rollout_id`  
+   - Attributes: tenant, artifact, channel, selector (labels), waves, status, created_at  
+   - Behaviors: create (draft), start (schedules waves), retry (clone + start), list runs (history)
+
+**Supporting record**  
+- **RolloutRun**: the per-wave execution record (wave_index, status, started_at, finished_at)
 
 ---
 
-## 5) API Resources (Backend)
-| Resource | Description | Endpoints |
-|---|---|---|
-| **Auth** | OIDC login → JWT; mTLS agent ↔ control plane. | `POST /api/login`, `POST /api/logout` |
-| **Devices** | List/register/details; live status SSE. | `GET /api/devices`, `POST /api/devices/claim`, `GET /api/devices/{id}` |
-| **Device Actions** | drain/cordon/exec/rollback. | `POST /api/devices/{id}:drain`, `POST /api/devices/{id}:rollback`, `POST /api/devices/{id}:exec` |
-| **Metrics/Events** | Streaming metrics/events. | `GET /api/devices/{id}/metrics/stream` |
-| **Rollouts** | CRUD rollouts; dry-run/simulate. | `GET/POST /api/rollouts`, `GET/PUT /api/rollouts/{id}`, `POST /api/rollouts/{id}:simulate` |
-| **Policies** | CRUD policies; validation/versioning. | `GET/POST /api/policies`, `GET/PUT /api/policies/{id}` |
-| **Artifacts** | Artifact registry, signatures, provenance. | `GET/POST /api/artifacts`, `GET /api/artifacts/{digest}` |
-| **Tenants/Users** | RBAC & users. | `GET/POST /api/tenants`, `GET/POST /api/users` |
-| **Reports** | Generate/download reports. | `GET /api/reports?from=&to=&type=` |
-| **Active Ops** | Stream active ops (rollouts/incidents). | `GET /api/active-ops` |
+## 4) Data model (current schema, in words)
+
+**Devices**
+- `id` (text, PK)
+- `tenant` (text)
+- `labels` (JSONB; key/value)
+- `status` (text; “ok”, “warn”, “crit”, “unknown”)
+- `last_seen` (timestamp)
+- `location`, `version`, `channel` (text, optional)
+- `created_at` (timestamp)
+
+**Rollouts**
+- `id` (text, PK)
+- `tenant` (text)
+- `artifact` (text; free form for MVP)
+- `channel` (text; e.g., dev/canary/prod)
+- `selector` (JSONB; label match)
+- `waves` (int; number of waves)
+- `status` (text; draft, running, completed, failed)
+- `created_at` (timestamp)
+
+**Rollout Runs**
+- `id` (text, PK)
+- `rollout_id` (text; FK → rollouts)
+- `wave_index` (int; 1..N)
+- `status` (text; running, completed, partial, failed)
+- `started_at`, `finished_at` (timestamps)
 
 ---
 
-## 6) Data Model (Key Entities)
-- **Tenant**(id, name, plan, settings)  
-- **User**(id, email, role, tenant_id, sso_id)  
-- **Device**(id, tenant_id, labels{key:val}, location, status, version, last_seen, channel)  
-- **Policy**(id, tenant_id, spec:JSON, version, created_by)  
-- **Artifact**(id, name, digest, signature, created_at, sbom_ref)  
-- **Rollout**(id, tenant_id, artifact_id, policy_ref, waves[], status)  
-- **Metric**(device_id, ts, cpu, mem, psi, io_latency, net_retx, …)  
-- **Event**(id, device_id, ts, type, payload)  
-- **Incident**(id, device_id, started_at, resolved_at, cause, actions[])  
-- **Report**(id, tenant_id, period, kind, url)
+## 5) API surface (described, not code)
+
+**Public GET (no token required)**
+- `GET /api/devices` — list all devices; sorted by latest heartbeat
+- `GET /api/rollouts` — list rollouts
+- `GET /api/rollouts/{id}/runs` — list per-wave execution history
+- `GET /healthz` — liveness check
+
+**Protected POST (bearer token required)**
+- `POST /api/devices/claim` — an agent claims a device; returns `device_id`
+- `POST /api/devices/{id}/heartbeat` — post heartbeat, update health and last_seen
+- `POST /api/rollouts` — create a rollout (`status=draft`)
+- `POST /api/rollouts/{id}:start` or `/api/rollouts/{id}/start` — start the scheduler for a rollout
+- `POST /api/rollouts/{id}:retry` — clone a rollout to a new id and start it
+
+**Notes**
+- All JSON responses include `no-cache` headers to keep the UI “live.”
+- Selector values are a JSON map; the UI can construct it from “key=value” lines.
+- Protected endpoints require `Authorization: Bearer <XDP47_AGENT_TOKEN>`.
 
 ---
 
-## 7) Architecture
-- **Agent (Go):** systemd unit; minimal Linux capabilities; secure updater (signed binary); executor (container/app); collectors (eBPF, /proc, PSI); mTLS channels.  
-- **Control Plane (Go):** REST/gRPC; rollout scheduler (waves/canaries); policy engine; event bus; OTel metrics/traces; Web UI.  
-- **Storage:** PostgreSQL; object store for artifacts; time-series via Postgres hypertables / ClickHouse / or OTel Collector → Prometheus.  
-- **Integrations:** Webhooks, email, SIEM export (OTel/CEF).
+## 6) UI overview
+
+**Devices page** (`/ui/devices`)
+- Auto-refreshing table that shows ID, tenant, labels, last seen, health status as a pill, version, channel
+- Independent live clock indicator so users see the page is active even if data is unchanged
+
+**Rollouts page** (`/ui/rollouts`)
+- Token input stored in the browser (localStorage) so protected actions can be called from the page
+- Create rollout form: tenant, artifact, channel, waves, selector textarea (key=value per line)
+- Actions per rollout: **Start**, **Retry**, **Details**
+- **Details** opens a modal listing wave runs (index, status, started, finished)
 
 ---
 
-## 8) Non-Functional Requirements
-- **Reliability:** SLO 99.9% API uptime; MTTR < 30 min for critical incidents.  
-- **Security:** mTLS, OIDC, RBAC; artifact signatures (Cosign); token rotation.  
-- **Scalability:** 10k devices/cluster; 1k events/sec; horizontal scale.  
-- **Agent Perf:** <1–2% CPU, <64 MB RAM; low IO overhead.  
-- **Compatibility:** Linux (systemd), containerd/k3s; fallback for non-container apps.  
-- **Observability:** OTel metrics/traces/logs; incident ↔ rollout correlation.
+## 7) Configuration and deployment (local dev)
+
+**Docker Compose (dev)**
+- Services: `db` (PostgreSQL), `control`, `agent1`, `agent2`
+- The control plane reads `XDP47_DB_URL`, `XDP47_LISTEN_ADDR`, and scheduler knobs
+- Agents read `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS`, `XDP47_AGENT_TOKEN`
+
+**Agent identity persistence**
+- The agent writes the claimed device_id into `/var/lib/xdp47/device_id` (configurable via `XDP47_STATE_DIR`)
+- In the compose file, each agent service mounts its own named volume at `/var/lib/xdp47` so IDs persist across restarts
+
+**Scheduler tuning** (environment on the control service)
+- `XDP47_SCHED_INTERVAL` — delay between waves (e.g., `10s`)
+- `XDP47_SCHED_GRACE` — consider a device offline if `last_seen` is older than this (e.g., `90s`)
+- `XDP47_SCHED_REQUIRE_OK` — when true, only devices reporting status “ok” participate
+- `XDP47_SCHED_SKIP_OFFLINE` — when true, offline devices are skipped instead of failing the entire wave
+
+**Auth token**
+- Control and agents share the same token value via `XDP47_AGENT_TOKEN`
+- The UI uses a token field on the rollouts page for protected actions (create/start/retry)
 
 ---
 
-## 9) High-Level Sequences
-1) **Claim Device:** device → auth (short-lived token) → register → assign labels/channel → start heartbeat/metrics stream.  
-2) **Rollout:** operator creates rollout → scheduler triggers waves → agent fetches artifact → verify signature → health checks → success or auto-rollback.  
-3) **Incident:** health breach → auto-restart → persistent issue → auto-rollback → alert → RCA report bundle.
+## 8) Operational behavior
+
+**Rollout execution**
+- Devices matched by selector are split round-robin into N waves
+- For each wave, the scheduler applies the artifact/channel to eligible devices
+- A wave is marked *completed/partial/failed* based on apply outcomes; run history is recorded
+- If a wave has zero successful applies, the rollout is marked **failed** and stops; otherwise it proceeds after the configured interval
+- Final rollout status becomes **completed** if all waves succeed or **failed** if an unrecoverable condition is met
+
+**Device heartbeats**
+- Agents send a heartbeat every few seconds with a timestamp, demo CPU and memory numbers, and a status string
+- The control plane updates device status and `last_seen` and logs a JSON record including the `device_id` and `request_id`
 
 ---
 
-## 10) Security
-- **Supply Chain:** Sigstore/Cosign signatures; SBOM (CycloneDX).  
-- **Transport:** mTLS agent↔control plane; CRL/rotation.  
-- **Privileges:** agent non-root (capabilities); namespaces/CGroups isolation.  
-- **Secrets:** short-lived pull tokens; at rest via KMS.
+## 9) Logging and troubleshooting
+
+**Structured logs**
+- Each HTTP request has a `request_id` for correlation
+- Heartbeat logs include `device_id`, status, CPU/mem samples, and tags
+
+**Quick checks**
+- `/healthz` should return “ok”
+- `/api/devices` and `/api/rollouts` should return JSON arrays
+- If POSTs return “unauthorized,” verify the token in the request matches `XDP47_AGENT_TOKEN` configured on the control service
+- If rollouts fail immediately, check `XDP47_SCHED_GRACE` and whether RequireOK/SkipOffline are set too strictly for your demo data
 
 ---
 
-## 11) Observability
-- **Key Metrics:** API latency, queue depth, rollout success rate, device heartbeat gap.  
-- **Kernel/OS Events:** `process_exit`, `tcp_retransmit`, `oom_kill`, `health_fail`.  
-- **Traces:** user→API→scheduler→device RPC.  
-- **Logs:** structured JSON; correlation by `request_id`/`device_id`.
+## 10) Known limitations and next steps
+
+**Current limitations**
+- No OIDC/SSO/RBAC; a single shared bearer token is used for dev convenience
+- No artifact registry or signature verification; “apply” is simulated by updating device version/channel
+- No policy engine or automated rollback on health breaches
+- No eBPF collectors, time-series metrics, dashboards, webhooks, or reports
+- No mTLS; transport is plain HTTP inside the dev network
+
+**Recommended next steps**
+- Introduce artifact management and signed deployments
+- Add a basic policy engine and health-based rollback gates
+- Switch the dev token to per-tenant tokens; add user/RBAC and OIDC for the UI
+- Expand observability (OTel metrics/traces/logs, basic dashboards)
+- Add WebSocket/SSE bus for real-time UI updates beyond polling
 
 ---
 
-## 12) Risks & Mitigations
-- **Heterogeneous hardware/OS:** capability probing + canary channels.  
-- **eBPF compatibility:** graceful degrade to `/proc`/inotify when unavailable.  
-- **Intermittent connectivity:** offline cache, exponential backoff retries, offline “ops bundle” via USB.
+## 11) How to validate the MVP (manual test plan)
+
+**Initial bring-up**
+1. Start docker compose for db, control, and two agents.  
+2. Confirm the control logs show DB migrations and both agents claiming device IDs.
+
+**Devices**
+1. Open the Devices page and verify both devices appear with labels and last-seen values.  
+2. Ensure the list auto-refreshes and the “Now” indicator advances each second.
+
+**Rollouts (via UI)**
+1. Open the Rollouts page and enter your bearer token in the token field.  
+2. Create a rollout with tenant “demo-tenant”, selector `role=kiosk`, 2 waves.  
+3. Start the rollout and open Details to see wave run entries change from running to completed.  
+4. Use **Retry** to clone and re-run the rollout; verify a new rollout id appears.
+
+**Rollouts (via API)**
+1. Create a rollout with a POST using the bearer token.  
+2. Start it with POST to `:start` or `/start`.  
+3. List runs and confirm two waves completed.
+
+If any step fails, check: token value, scheduler knobs, and control logs for errors.
 
 ---
 
-## 13) Roadmap / Sprints (8 Weeks)
-**Sprint 1 (MVP Core):** Claim/registration, Device list, Heartbeat/metrics stream, simple single-wave rollout.  
-**Sprint 2:** Health/rollback policies, Alerts, basic roles (Operator/Admin).  
-**Sprint 3:** Channels (dev/canary/prod), multi-tenant, signed artifacts.  
-**Sprint 4:** eBPF collectors, Reports (uptime/MTTR), Webhooks, FinOps view.
+## 12) Why this MVP matters
 
----
+Although intentionally small, the MVP exercises the core lifecycle of an edge orchestrator:
+- reliable identity per device  
+- regular liveness signals  
+- safe, paced rollouts across a dynamic fleet  
+- auditability via per-wave run history
 
-## 14) Acceptance Criteria (Examples)
-- New device registers in **< 60s** and appears in `/devices` with labels.  
-- Rollout to **10 devices** succeeds; on **≥30% failures** the system auto-rolls back.  
-- Live dashboard shows CPU/PSI and `process_exit` events per device in near real time.  
-- Unsigned or invalidly signed artifact **must not** execute.  
-- A 7-day uptime report (PDF/CSV) is generated and downloadable.
-
----
-
-## 15) Test Plan (incl. OS/Orchestration)
-- **Unit:** policy evaluation, rollout scheduler, signature verify.  
-- **Integration:** agent↔API (TLS), registration, rollout, health/rollback.  
-- **OS/eBPF:** simulate process exits, network loss (tc/netem), PSI pressure.  
-- **Chaos:** network partition, disk pressure, clock skew.  
-- **Load:** 10k virtual devices, 1k ev/s, SSE latency p95 < 300 ms.
-
----
-
-## 16) Demo Script (10–12 min)
-1) Claim two “devices” (VM/containers) → they appear in `/devices`.  
-2) Create rollout v1.2 → waves 1/2 → monitor; simulate failure on one device → auto-rollback.  
-3) Live dashboard shows eBPF `process_exit` and `tcp_retransmit` during the incident.  
-4) Generate and download an uptime report.
-
----
-
-## 17) Stretch Goals
-- **Edge-ML anomaly detection** on metrics.  
-- **Energy-aware scheduling** (off-hours maintenance).  
-- **GitOps integration** (trigger rollouts from PRs).
+It gives a solid, extensible foundation to add artifacts, policies, security, and observability without rewriting the basics.
