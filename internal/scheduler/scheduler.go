@@ -10,14 +10,13 @@ import (
 )
 
 type Options struct {
-    WaveInterval   time.Duration // time between waves (e.g. 8s)
-    HeartbeatGrace time.Duration // consider offline if older (e.g. 2m)
-    RequireOK      bool          // fail device if status != ok
-    SkipOffline    bool          // if true, skip offline devices instead of failing wave
+    WaveInterval   time.Duration 
+    HeartbeatGrace time.Duration 
+    RequireOK      bool          
+    SkipOffline    bool          
 }
 
-// StartRollout executes waves sequentially based on selector.
-// For each OK device in a wave, it applies rollout artifact/channel to the device.
+
 func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, opt Options) error {
     if store == nil || !store.Enabled {
         return fmt.Errorf("scheduler requires db store")
@@ -36,7 +35,7 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
         waves = 1
     }
 
-    // split devices into waves round-robin
+    
     buckets := make([][]string, waves)
     for i, d := range devs {
         buckets[i%waves] = append(buckets[i%waves], d.ID)
@@ -59,7 +58,7 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
         anyFailed := false
 
         for _, id := range buckets[wi] {
-            // lookup device by id
+            
             var dv *xdb.Device
             for i := range devs {
                 if devs[i].ID == id {
@@ -88,7 +87,7 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
                 continue
             }
 
-            // APPLY version/channel
+           
             if err := store.ApplyVersionChannel(ctx, dv.ID, rollout.Artifact, rollout.Channel); err != nil {
                 anyFailed = true
                 log.Printf("[sched] rollout %s wave %d: device %s APPLY ERROR: %v", rollout.ID, wi+1, dv.ID, err)
@@ -99,9 +98,7 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
                 rollout.ID, wi+1, dv.ID, rollout.Artifact, rollout.Channel)
         }
 
-        // критерий за вълна:
-        // - ако сме приложили поне на 1 устройство и няма критични грешки -> completed
-        // - ако нито едно не е приложено -> failed
+
         if applied > 0 && !anyFailed {
             _ = store.CompleteRolloutRun(ctx, waveID, "completed", time.Now().UTC())
         } else if applied > 0 && anyFailed {

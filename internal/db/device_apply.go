@@ -5,7 +5,7 @@ import (
     "errors"
 )
 
-// ApplyVersionChannel sets version and channel for a device.
+
 func (s *Store) ApplyVersionChannel(ctx context.Context, deviceID, version, channel string) error {
     if s == nil || !s.Enabled {
         return errors.New("store disabled")

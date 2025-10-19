@@ -7,19 +7,19 @@ import (
     "time"
 )
 
-// Rollout represents a simple rollout plan persisted in DB.
+
 type Rollout struct {
     ID        string                 `json:"id"`
     Tenant    string                 `json:"tenant"`
     Artifact  string                 `json:"artifact"`
     Channel   string                 `json:"channel"`
-    Selector  map[string]string      `json:"selector"` // match labels
+    Selector  map[string]string      `json:"selector"` 
     Waves     int                    `json:"waves"`
-    Status    string                 `json:"status"`   // draft|running|paused|completed|failed
+    Status    string                 `json:"status"`   
     CreatedAt time.Time              `json:"created_at"`
 }
 
-// MigrateRollouts ensures the rollouts table exists.
+
 func (s *Store) MigrateRollouts(ctx context.Context) error {
     if s == nil || !s.Enabled { return fmt.Errorf("store disabled") }
     sql := `

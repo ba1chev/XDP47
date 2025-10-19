@@ -24,18 +24,18 @@ type Device struct {
     Tenant   string            `json:"tenant"`
     Labels   map[string]string `json:"labels"`
     LastSeen time.Time         `json:"last_seen"`
-    Health   string            `json:"health"` // "ok" | "warn" | "crit" | "unknown"
+    Health   string            `json:"health"` 
     Location string            `json:"location"`
     Version  string            `json:"version"`
     Channel  string            `json:"channel"`
 }
 
-// in-memory fallback
+
 var devices = map[string]*Device{}
 var store *xdb.Store
 
 func main() {
-    // DB connect (optional, with retry)
+    
     dbURL := os.Getenv("XDP47_DB_URL")
     agentToken := os.Getenv("XDP47_AGENT_TOKEN")
 
@@ -69,7 +69,7 @@ func main() {
 
     mustAuth := func(next http.Handler) http.Handler {
         return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-            // dev-friendly: ако няма токен в env → auth е изключен
+            
             if agentToken == "" {
                 next.ServeHTTP(w, r)
                 return
@@ -91,38 +91,34 @@ func main() {
     r.Use(middleware.Recoverer)
 
 
-    // ➌ ОТТУК НАДОЛУ: замени старите routes с тези
-
-    // healthz (публичен)
     r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
         w.WriteHeader(http.StatusOK)
         _, _ = w.Write([]byte("ok"))
     })
 
-    // Devices (GET публичен)
+
     r.Get("/api/devices", listDevices)
 
-    // ЗАЩИТЕНИ device POST-ове
+
     r.With(mustAuth).Post("/api/devices/claim", claimHandler)
     r.With(mustAuth).Post("/api/devices/{id}/heartbeat", heartbeatHandler)
 
-    // SSE metrics (може да остане публичен или да го заключиш – по избор)
+
     r.Get("/api/devices/{id}/metrics/stream", sseMetrics)
 
-    // Rollouts
-    r.Get("/api/rollouts", listRollouts)                        // публичен GET
-    r.With(mustAuth).Post("/api/rollouts", createRollout)       // защитен POST (по желание)
-    r.Post("/api/rollouts/{id}:simulate", simulateRollout)      // ако искаш защитa, сложи r.With(mustAuth) и тук
 
-    // Scheduler start – имаш два пътя; и двата защитени
+    r.Get("/api/rollouts", listRollouts)                        
+    r.With(mustAuth).Post("/api/rollouts", createRollout)       
+    r.Post("/api/rollouts/{id}:simulate", simulateRollout)      
+
     r.With(mustAuth).Post("/api/rollouts/{id}:start", startRollout)
     r.With(mustAuth).Post("/api/rollouts/{id}/start", startRollout)
 
-    // Runs и Retry
-    r.Get("/api/rollouts/{id}/runs", getRolloutRuns)            // GET може да е публичен
+
+    r.Get("/api/rollouts/{id}/runs", getRolloutRuns)            
     r.With(mustAuth).Post("/api/rollouts/{id}:retry", retryRollout)
 
-    // UI (публични)
+
     r.Get("/ui/devices", uiDevices)
     r.Get("/ui/rollouts", uiRollouts)
 
@@ -130,10 +126,10 @@ func main() {
     log.Fatal(http.ListenAndServe(addr, r))
 }
 
-// --- helpers ---
+
 
 func redacted(url string) string {
-    // postgres://user:pass@host:5432/db -> postgres://user:***@host:5432/db
+
     if i := index(url, "://"); i >= 0 {
         if j := index(url, "@"); j > i {
             k := i + 3
@@ -184,7 +180,7 @@ func logJSON(ctx context.Context, m jlog) {
 }
 
 
-// --- devices handlers ---
+
 
 func listDevices(w http.ResponseWriter, r *http.Request) {
     if store != nil && store.Enabled {
@@ -201,7 +197,7 @@ func listDevices(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // fallback (memory)
+
     type devOut struct {
         ID       string            `json:"id"`
         Tenant   string            `json:"tenant"`
@@ -282,8 +278,8 @@ func heartbeatHandler(w http.ResponseWriter, r *http.Request) {
         TS   time.Time         `json:"ts"`
         CPU  float64           `json:"cpu"`
         MEM  float64           `json:"mem"`
-        Stat string            `json:"status"` // "ok"|"warn"|"crit"
-        Tags map[string]string `json:"tags"`   // optional
+        Stat string            `json:"status"` 
+        Tags map[string]string `json:"tags"`   
     }
     var q hb
     if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
@@ -327,9 +323,7 @@ func heartbeatHandler(w http.ResponseWriter, r *http.Request) {
     _ = json.NewEncoder(w).Encode(map[string]string{"ok": "true"})
 }
 
-// dobavih gi tuk
 
-// --- rollout details & retry ---
 
 func getRolloutRuns(w http.ResponseWriter, r *http.Request) {
     if store == nil || !store.Enabled {
@@ -343,7 +337,7 @@ func getRolloutRuns(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // ↓ анти-кеш хедъри
+
     w.Header().Set("Content-Type", "application/json")
     w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
     w.Header().Set("Pragma", "no-cache")
@@ -379,7 +373,7 @@ func retryRollout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// СЃС‚Р°СЂС‚РёСЂР°РјРµ РЅРѕРІРёСЏ
+
 	go func() {
 		opt := scheduler.Options{
 			WaveInterval:   parseDurationEnv("XDP47_SCHED_INTERVAL", 8*time.Second),
@@ -438,14 +432,14 @@ func randomEvent() string {
     return events[rand.Intn(len(events))]
 }
 
-// --- rollouts handlers (MVP) ---
+
 
 type rolloutReq struct {
-    Tenant   string            `json:"tenant"`   // required
-    Artifact string            `json:"artifact"` // optional
-    Channel  string            `json:"channel"`  // e.g. "dev"|"canary"|"prod"
-    Selector map[string]string `json:"selector"` // match labels
-    Waves    int               `json:"waves"`    // number of waves
+    Tenant   string            `json:"tenant"`   
+    Artifact string            `json:"artifact"` 
+    Channel  string            `json:"channel"`  
+    Selector map[string]string `json:"selector"` 
+    Waves    int               `json:"waves"`    
 }
 
 func listRollouts(w http.ResponseWriter, r *http.Request) {
@@ -455,7 +449,7 @@ func listRollouts(w http.ResponseWriter, r *http.Request) {
             http.Error(w, err.Error(), http.StatusInternalServerError)
             return
         }
-        // ↓ анти-кеш хедъри
+
         w.Header().Set("Content-Type", "application/json")
         w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
         w.Header().Set("Pragma", "no-cache")
@@ -465,7 +459,7 @@ func listRollouts(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // in-memory fallback
+
     w.Header().Set("Content-Type", "application/json")
     w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
     w.Header().Set("Pragma", "no-cache")
@@ -510,7 +504,7 @@ func simulateRollout(w http.ResponseWriter, r *http.Request) {
     id := chi.URLParam(r, "id")
     _ = id
 
-    // Build candidate set from devices
+    
     var list []Device
     if store != nil && store.Enabled {
         rows, err := store.ListDevices(r.Context())
@@ -559,7 +553,7 @@ func simulateRollout(w http.ResponseWriter, r *http.Request) {
     })
 }
 
-// --- scheduler start ---
+
 
 func startRollout(w http.ResponseWriter, r *http.Request) {
     if store == nil || !store.Enabled {
@@ -585,7 +579,7 @@ func startRollout(w http.ResponseWriter, r *http.Request) {
     _ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "running"})
 }
 
-// --- UI ---
+
 
 func uiDevices(w http.ResponseWriter, r *http.Request) {
     html := `<!doctype html>

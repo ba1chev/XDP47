@@ -7,7 +7,7 @@ import (
     "time"
 )
 
-// Минимален модел за детайли на вълните
+
 type RolloutRun struct {
     RolloutID  string     `json:"rollout_id"`
     WaveIndex  int        `json:"wave_index"`
@@ -16,7 +16,7 @@ type RolloutRun struct {
     FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
-// ========== DETAILS (history) ==========
+
 
 func (s *Store) ListRolloutRuns(ctx context.Context, rolloutID string) ([]RolloutRun, error) {
     if s == nil || !s.Enabled {
@@ -58,10 +58,7 @@ func (s *Store) CompleteRolloutRun(ctx context.Context, runID, status string, fi
     return err
 }
 
-// ========== METHODS, които очаква scheduler ==========
 
-// FilterDevicesBySelector: практичен филтър по tenant + selector (labels JSONB).
-// Поддържаме (tenant, selector) или само (selector).
 func (s *Store) FilterDevicesBySelector(ctx context.Context, args ...any) ([]Device, error) {
     if s == nil || !s.Enabled {
         return []Device{}, errors.New("store disabled")
@@ -85,7 +82,7 @@ func (s *Store) FilterDevicesBySelector(ctx context.Context, args ...any) ([]Dev
         selector = map[string]string{}
     }
 
-    // Ще мачнем по всяка двойка key=value от selector в labels JSONB (@>)
+
     type kv struct{ k, v string }
     var pairs []kv
     for k, v := range selector {
@@ -97,7 +94,7 @@ func (s *Store) FilterDevicesBySelector(ctx context.Context, args ...any) ([]Dev
         FROM devices
         WHERE ($1 = '' OR tenant = $1)
     `
-    // динамично изграждаме AND условията
+
     params := []any{tenant}
     i := 2
     for _, p := range pairs {
@@ -124,7 +121,7 @@ func (s *Store) FilterDevicesBySelector(ctx context.Context, args ...any) ([]Dev
     return out, rows.Err()
 }
 
-// UpdateRolloutStatus: обновява статуса (и по желание finished_at).
+
 func (s *Store) UpdateRolloutStatus(ctx context.Context, args ...any) error {
     if s == nil || !s.Enabled {
         return errors.New("store disabled")
@@ -152,8 +149,7 @@ func (s *Store) UpdateRolloutStatus(ctx context.Context, args ...any) error {
     return err
 }
 
-// InsertRolloutRun: съвместима с извикването от scheduler – връща само error.
-// Очакваме най-често: (runID string, rolloutID string, waveIndex int, ... , status string, startedAt *time.Time)
+
 func (s *Store) InsertRolloutRun(ctx context.Context, args ...any) error {
     if s == nil || !s.Enabled {
         return errors.New("store disabled")
@@ -165,7 +161,7 @@ func (s *Store) InsertRolloutRun(ctx context.Context, args ...any) error {
     rolloutID, _ := args[1].(string)
     waveIndex, _ := args[2].(int)
 
-    // status и startedAt най-често са последните 2 аргумента
+
     var status string
     var startedAt time.Time
     if len(args) >= 5 {
@@ -190,10 +186,10 @@ func (s *Store) InsertRolloutRun(ctx context.Context, args ...any) error {
     return err
 }
 
-// малки помощници
+
 
 func itoa(i int) string {
-    // без strconv, за да държим импорти минимални
+    
     if i == 0 {
         return "0"
     }

@@ -1,4 +1,3 @@
-# XDP47 Agent (Ubuntu-based) - multi-stage
 FROM golang:1.23-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./

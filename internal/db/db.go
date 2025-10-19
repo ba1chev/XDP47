@@ -10,7 +10,7 @@ import (
     "github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Device mirrors the control-plane view and is stored in Postgres.
+
 type Device struct {
     ID       string            `json:"id"`
     Tenant   string            `json:"tenant"`
@@ -18,7 +18,7 @@ type Device struct {
     Location string            `json:"location"`
     Version  string            `json:"version"`
     Channel  string            `json:"channel"`
-    Status   string            `json:"status"`   // aka health
+    Status   string            `json:"status"`   
     LastSeen time.Time         `json:"last_seen"`
     CreatedAt time.Time        `json:"created_at"`
 }
@@ -28,13 +28,13 @@ type Store struct {
     Enabled bool
 }
 
-// Connect creates a pgx pool with sane defaults and validates the connection.
+
 func Connect(ctx context.Context, url string) (*Store, error) {
     cfg, err := pgxpool.ParseConfig(url)
     if err != nil {
         return nil, fmt.Errorf("parse config: %w", err)
     }
-    // Reasonable defaults
+    
     cfg.MaxConns = 10
     cfg.MinConns = 0
     cfg.HealthCheckPeriod = 30 * time.Second
@@ -45,7 +45,7 @@ func Connect(ctx context.Context, url string) (*Store, error) {
     if err != nil {
         return nil, fmt.Errorf("new pool: %w", err)
     }
-    // Validate
+  
     pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
     defer cancel()
     if err := pool.Ping(pingCtx); err != nil {
@@ -62,7 +62,7 @@ func (s *Store) Close() {
     }
 }
 
-// Migrate ensures the devices table exists.
+
 func (s *Store) Migrate(ctx context.Context) error {
     if s == nil || !s.Enabled {
         return errors.New("store disabled")
@@ -92,7 +92,7 @@ func (s *Store) Migrate(ctx context.Context) error {
     return nil
 }
 
-// UpsertDevice inserts or updates a device row.
+
 func (s *Store) UpsertDevice(ctx context.Context, d Device) error {
     if s == nil || !s.Enabled {
         return errors.New("store disabled")
@@ -118,7 +118,7 @@ func (s *Store) UpsertDevice(ctx context.Context, d Device) error {
     return nil
 }
 
-// UpdateHeartbeat updates status and last_seen for a device.
+
 func (s *Store) UpdateHeartbeat(ctx context.Context, id string, status string, ts time.Time) error {
     if s == nil || !s.Enabled {
         return errors.New("store disabled")
@@ -134,7 +134,7 @@ func (s *Store) UpdateHeartbeat(ctx context.Context, id string, status string, t
     return nil
 }
 
-// ListDevices returns devices ordered by last_seen desc.
+
 func (s *Store) ListDevices(ctx context.Context) ([]Device, error) {
     if s == nil || !s.Enabled {
         return nil, errors.New("store disabled")

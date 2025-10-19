@@ -47,7 +47,7 @@ func main() {
     tenant := getenv("XDP47_TENANT", "demo-tenant")
     deviceID := getenv("XDP47_DEVICE_ID", "")
     if deviceID == "" {
-        // 1) пробвай кеша от диск
+        
         deviceID = readDeviceIDFromDisk()
     }
     labelStr := getenv("XDP47_DEVICE_LABELS", "store=demo,role=kiosk")
@@ -65,7 +65,7 @@ func main() {
     client := &http.Client{ Timeout: 5 * time.Second }
 
     if deviceID == "" {
-        // claim
+        
         body := map[string]interface{}{"tenant": tenant, "labels": labels}
         buf, _ := json.Marshal(body)
 
@@ -78,7 +78,7 @@ func main() {
         defer resp.Body.Close()
 
         if resp.StatusCode != http.StatusOK {
-            // логни целия response за по-лесен дебъг
+            
             b, _ := io.ReadAll(resp.Body)
             log.Fatalf("claim failed: HTTP %d: %s", resp.StatusCode, string(b))
         }
@@ -90,7 +90,7 @@ func main() {
         deviceID = out["device_id"]
         if deviceID == "" { log.Fatal("empty device_id after claim") }
 
-        // 2) запази device_id на диск
+        
         writeDeviceIDToDisk(deviceID)
 
         log.Printf("claimed device_id=%s", deviceID)
@@ -98,13 +98,13 @@ func main() {
         log.Printf("using cached device_id=%s", deviceID)
     }
 
-    // heartbeat loop (every 5s)
+  
     for {
         hb := map[string]interface{}{
             "ts":     time.Now().UTC().Format(time.RFC3339Nano),
             "cpu":    5 + rand.Float64()*30,
             "mem":    50 + rand.Float64()*100,
-            "status": "ok", // съвпада с json:"status" в сървъра
+            "status": "ok", 
             "tags":   map[string]string{"agent":"xdp47"},
         }
         buf, _ := json.Marshal(hb)
