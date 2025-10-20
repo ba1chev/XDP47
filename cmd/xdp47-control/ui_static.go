@@ -5,6 +5,7 @@ import (
 	"net/http"
 )
 
+//go:embed web/ui/*.html
 var uiFS embed.FS
 
 func uiDevices(w http.ResponseWriter, r *http.Request) {
