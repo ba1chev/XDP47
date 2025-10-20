@@ -77,8 +77,6 @@ func main() {
 	r.With(mustAuth).Post("/api/rollouts/{id}:retry", retryRollout)
 
 	r.Get("/api/system", apiSystem)
-	//r.With(mustAuth).Get("/api/system", apiSystem)
-
 	r.Get("/ui/devices", uiDevices)
 	r.Get("/ui/rollouts", uiRollouts)
 	r.Get("/ui/system", uiSystem)
