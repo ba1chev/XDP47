@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export COMPOSE_FILE=docker/docker-compose.dev.yml

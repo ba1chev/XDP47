@@ -17,12 +17,14 @@ func stateDir() string {
 	if v := os.Getenv("XDP47_STATE_DIR"); v != "" {
 		return v
 	}
+
 	return "/var/lib/xdp47"
 }
 func deviceIDPath() string { return filepath.Join(stateDir(), "device_id") }
 
 func readDeviceIDFromDisk() string {
 	b, err := os.ReadFile(deviceIDPath())
+
 	if err != nil {
 		return ""
 	}
@@ -38,6 +40,7 @@ func writeDeviceIDToDisk(id string) {
 
 func getenv(k, def string) string {
 	v := os.Getenv(k)
+
 	if v == "" {
 		return def
 	}
@@ -54,6 +57,7 @@ func main() {
 	control := getenv("XDP47_CONTROL_URL", "http://127.0.0.1:8080")
 	tenant := getenv("XDP47_TENANT", "demo-tenant")
 	deviceID := getenv("XDP47_DEVICE_ID", "")
+
 	if deviceID == "" {
 
 		deviceID = readDeviceIDFromDisk()
@@ -96,6 +100,7 @@ func main() {
 		}
 
 		var out map[string]string
+
 		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 			log.Fatalf("claim decode: %v", err)
 		}
