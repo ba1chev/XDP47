@@ -76,8 +76,12 @@ func main() {
 	r.Get("/api/rollouts/{id}/runs", getRolloutRuns)
 	r.With(mustAuth).Post("/api/rollouts/{id}:retry", retryRollout)
 
+	r.Get("/api/system", apiSystem)
+	//r.With(mustAuth).Get("/api/system", apiSystem)
+
 	r.Get("/ui/devices", uiDevices)
 	r.Get("/ui/rollouts", uiRollouts)
+	r.Get("/ui/system", uiSystem)
 
 	log.Printf("xdp47-control listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, r))
