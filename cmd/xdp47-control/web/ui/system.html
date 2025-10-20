@@ -2,188 +2,211 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>XDP47 — System</title>
+<title>XDP47 • System</title>
 <style>
   :root{
-    --bg:#0b0e14; --panel:#0f172a; --line:#233044; --line2:#2a3547;
-    --text:#e6e6e6; --muted:#9aa0a6; --accent:#7c9cff; --ok:#2ee6a6;
+    --bg:#0b0e14; --panel:#0f172a; --line:#1f2937; --line2:#2a3444; --muted:#9aa0a6; --soft:#cbd5e1; --text:#e6e6e6; --brand:#7c9cff;
+    --ok:#22c55e; --warn:#f59e0b; --crit:#ef4444;
   }
   *{box-sizing:border-box}
-  body{margin:24px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text)}
-  h1{margin:0 0 6px}
-  .sub{margin:0 0 16px;color:var(--muted)}
-  .wrap{max-width:1200px;margin:0 auto}
-  .actions{position:absolute;top:24px;right:24px;display:flex;gap:8px}
-  .btn{background:#1f2937;color:#e5e7eb;border:1px solid var(--line2);padding:8px 12px;border-radius:10px;text-decoration:none}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .card{border:1px solid var(--line2);background:var(--panel);border-radius:14px;padding:14px}
-  .title{font-weight:600;margin-bottom:10px}
-  .row{display:flex;align-items:center;gap:10px;margin:4px 0}
-  .bar{flex:1;height:10px;background:#1a2333;border-radius:999px;overflow:hidden}
-  .bar>i{display:block;height:100%;background:linear-gradient(90deg,#4f8cff,#7c9cff)}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:28px}
+  .wrap{max-width:1160px;margin:0 auto}
+  h1{margin:0 0 8px}
+  .sub{color:var(--muted);margin:0 0 16px}
+  .grid{display:grid;gap:12px}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:12px}
+  .title{font-weight:600;margin-bottom:8px;color:#dbe3f5}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .pill{border:1px solid var(--line2);border-radius:999px;padding:2px 8px;color:var(--soft);font-size:12px}
+  .btn{background:#111827;border:1px solid var(--line2);color:#cbd5e1;padding:8px 10px;border-radius:10px;text-decoration:none}
+  .btn:hover{border-color:#3b82f6;color:#e5e7eb}
+  .actions{display:flex;gap:8px;margin-bottom:14px}
+  .bar{height:8px;border-radius:10px;background:#1b2435;overflow:hidden}
+  .bar>span{display:block;height:100%;background:linear-gradient(90deg,#7c9cff,#48e0a4)}
   .mono{font-family:ui-monospace,Consolas,monospace}
   table{width:100%;border-collapse:separate;border-spacing:0}
-  th,td{border-bottom:1px solid var(--line2);padding:8px;text-align:left}
+  thead th{position:sticky;top:0;background:#0f172a;border-bottom:1px solid var(--line2);padding:8px;text-align:left;color:#cbd5e1}
+  tbody td{border-bottom:1px solid var(--line2);padding:8px}
   tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}
   .muted{color:var(--muted)}
-  .pill{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--line2);background:#0e1626;color:#cbd5e1;font-size:12px}
-  .small{font-size:12px;color:var(--muted)}
+  .right{text-align:right}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="actions">
-    <a class="btn" href="/ui/devices">Devices</a>
-    <a class="btn" href="/ui/rollouts">Rollouts</a>
+  <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <div>
+      <h1>System</h1>
+      <div class="sub">Auto-refresh: <b>2s</b> · UTC: <span id="now"></span></div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="/ui/devices">Devices</a>
+      <a class="btn" href="/ui/rollouts">Rollouts</a>
+    </div>
   </div>
 
-  <h1>System</h1>
-  <p class="sub">Auto-refresh: <b>2s</b> · UTC: <span id="ts"></span></p>
-
-  <div class="grid">
+  <div class="grid g2">
     <div class="card">
       <div class="title">CPU</div>
-      <div class="row"><div style="width:60px">Total</div><div class="bar"><i id="cpuTot" style="width:0%"></i></div><div id="cpuTotVal" style="width:56px;text-align:right">0%</div></div>
-      <div class="small mono" id="cpuCores">–</div>
-      <div class="row"><div style="width:60px">Load</div><div class="mono small" id="loadAvg">–</div></div>
+      <div class="row mono" id="cpuTotal">Total — 0%</div>
+      <div class="bar"><span id="cpuTotalBar" style="width:0%"></span></div>
+      <div class="mono" id="cpuPerCore" style="margin-top:6px;font-size:12px"></div>
+      <div class="row mono" id="cpuMhz" style="margin-top:6px;font-size:12px"></div>
+      <div class="mono" id="load" style="margin-top:6px;font-size:12px"></div>
     </div>
 
     <div class="card">
       <div class="title">Memory</div>
-      <div class="row"><div style="width:60px">Used</div><div class="bar"><i id="memUsed" style="width:0%"></i></div><div id="memUsedVal" style="width:80px;text-align:right">–</div></div>
-      <div class="row"><div style="width:60px">Total</div><div class="mono small" id="memTotal">–</div></div>
-      <div class="row"><span class="pill">Swap</span><div class="bar"><i id="swapUsed" style="width:0%"></i></div><div id="swapUsedVal" style="width:100px;text-align:right" class="small">–</div></div>
+      <div class="row mono" id="memUsed">Used — 0%</div>
+      <div class="bar"><span id="memBar" style="width:0%"></span></div>
+      <div class="mono" id="memTotal" style="margin-top:6px;font-size:12px"></div>
+      <div class="mono" id="swap" style="margin-top:6px;font-size:12px"></div>
     </div>
 
     <div class="card">
       <div class="title">Disk (/)</div>
-      <div class="row"><div style="width:60px">Used</div><div class="bar"><i id="diskUsed" style="width:0%"></i></div><div id="diskUsedVal" style="width:80px;text-align:right">–</div></div>
-      <div class="row"><div style="width:60px">Total</div><div class="mono small" id="diskTotal">–</div></div>
+      <div class="row mono" id="diskUsed">Used — 0%</div>
+      <div class="bar"><span id="diskBar" style="width:0%"></span></div>
+      <div class="mono" id="diskTotal" style="margin-top:6px;font-size:12px"></div>
     </div>
 
     <div class="card">
       <div class="title">Host</div>
-      <div class="mono small" id="hostInfo">–</div>
+      <div class="mono" id="hostInfo" style="font-size:12px;white-space:pre-wrap"></div>
     </div>
+  </div>
 
-    <div class="card" style="grid-column:1/3">
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card">
       <div class="title">Network (per iface) — rates</div>
-      <table id="tblNet"><thead><tr>
-        <th>Interface</th><th style="width:160px">RX (B/s)</th><th style="width:160px">TX (B/s)</th>
-        <th class="small">RX pkts/s</th><th class="small">TX pkts/s</th>
-      </tr></thead><tbody><tr><td colspan="5" class="muted">Waiting for second sample…</td></tr></tbody></table>
-      <div class="small muted" style="margin-top:6px">* Първата заявка няма предишна проба, затова rate-овете са 0.</div>
+      <table id="tblNet">
+        <thead><tr>
+          <th>Interface</th><th class="right">RX (B/s)</th><th class="right">TX (B/s)</th>
+          <th class="right">RX pkt/s</th><th class="right">TX pkt/s</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
     </div>
 
     <div class="card">
       <div class="title">Disk I/O — rates</div>
-      <table id="tblDisk"><thead><tr>
-        <th>Device</th><th>Read (B/s)</th><th>Write (B/s)</th><th class="small">r/s</th><th class="small">w/s</th>
-      </tr></thead><tbody><tr><td colspan="5" class="muted">–</td></tr></tbody></table>
+      <table id="tblDisk">
+        <thead><tr>
+          <th>Device</th><th class="right">Read (B/s)</th><th class="right">Write (B/s)</th>
+          <th class="right">r/s</th><th class="right">w/s</th><th class="right">util %</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card">
+      <div class="title">Filesystems</div>
+      <table id="tblFs">
+        <thead><tr><th>Mount</th><th>FS</th><th class="right">Used %</th><th class="right">Used</th><th class="right">Total</th></tr></thead>
+        <tbody></tbody>
+      </table>
     </div>
 
     <div class="card">
       <div class="title">Top processes</div>
-      <table id="tblProcs"><thead><tr>
-        <th>PID</th><th>Name</th><th>CPU %</th><th>Mem %</th>
-      </tr></thead><tbody><tr><td colspan="4" class="muted">–</td></tr></tbody></table>
-      <div class="small muted" style="margin-top:6px">CPU % може да е 0 на първо измерване — нормално за gopsutil.</div>
+      <table id="tblProcs">
+        <thead><tr><th>PID</th><th>Name</th><th class="right">CPU %</th><th class="right">Mem %</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="muted" style="font-size:12px;margin-top:6px">CPU can spike on first sample — that's expected.</div>
     </div>
   </div>
 </div>
 
 <script>
-const $ = (id)=>document.getElementById(id);
-const f2 = x => (Math.round(x*100)/100).toFixed(2);
-const bytes = b => {
-  const u = ['B','KB','MB','GB','TB']; let i=0, x = Number(b);
-  while (x>=1024 && i<u.length-1){ x/=1024; i++; }
-  return f2(x)+' '+u[i];
-};
+const $now = document.getElementById('now');
+setInterval(()=>{$now.textContent = new Date().toUTCString();},1000);
 
-function bar(el, percent){ el.style.width = Math.max(0, Math.min(100, percent)) + '%'; }
+function humanBytes(n){
+  const u=['B','KB','MB','GB','TB','PB']; let i=0, x=Number(n);
+  while(x>=1024 && i<u.length-1){ x/=1024; i++; }
+  return x.toFixed(x<10?2:1)+' '+u[i];
+}
+function pct(p){ return (p||0).toFixed(1)+'%'; }
+function setBar(el, p){ el.style.width = Math.max(0, Math.min(100, p||0)) + '%'; }
+function Q(id){ return document.getElementById(id); }
+function fmtMhz(arr){ return arr && arr.length ? arr.map((v,i)=>`CPU${i}: ${v.toFixed(0)} MHz`).join(' | ') : ''; }
+function round1(x){ return (x||0).toFixed(1); }
 
-function render(st){
-  $('ts').textContent = new Date(st.time_utc).toLocaleString();
+function render(s){
+  // CPU
+  Q('cpuTotal').textContent = `Total — ${round1(s.cpu.percent_total)}%`;
+  setBar(Q('cpuTotalBar'), s.cpu.percent_total);
+  Q('cpuPerCore').textContent = (s.cpu.percent_core||[]).map((v,i)=>`CPU${i}: ${round1(v)}%`).join(' | ');
+  Q('cpuMhz').textContent = `Avg: ${round1(s.cpu.mhz_avg)} MHz  ·  ${fmtMhz(s.cpu.mhz_per_core)}`;
+  Q('load').textContent = s.load ? `Load: ${s.load.load1.toFixed(2)} ${s.load.load5.toFixed(2)} ${s.load.load15.toFixed(2)}` : '';
 
-  $('cpuTotVal').textContent = f2(st.cpu.percent_total)+'%';
-  bar($('cpuTot'), st.cpu.percent_total);
-  if (st.cpu.percent_core && st.cpu.percent_core.length){
-    $('cpuCores').textContent = st.cpu.percent_core.map((v,i)=>`CPU${i}: ${f2(v)}%`).join(' | ');
-  }
-  if (st.load){
-    $('loadAvg').textContent = `${st.load.load1}m  ${st.load.load5}m  ${st.load.load15}m`;
-  }
+  // Memory
+  const memP = s.memory.used_percent||0;
+  Q('memUsed').textContent = `Used — ${round1(memP)}%`;
+  setBar(Q('memBar'), memP);
+  Q('memTotal').textContent = `Total ${humanBytes(s.memory.total)}  ·  Used ${humanBytes(s.memory.used)}  ·  Free ${humanBytes(s.memory.free)}`;
+  Q('swap').textContent = `Swap  Used ${humanBytes(s.memory.swap_used)} / ${humanBytes(s.memory.swap_total)}  (${round1(s.memory.swap_percent||0)}%)`;
 
-  if (st.memory){
-    bar($('memUsed'), st.memory.used_percent || (st.memory.total? st.memory.used*100/st.memory.total : 0));
-    $('memUsedVal').textContent = f2(st.memory.used_percent || (st.memory.total? st.memory.used*100/st.memory.total:0))+'%';
-    $('memTotal').textContent = bytes(st.memory.total);
-    const swapP = (st.memory.swap_total? (st.memory.swap_used*100/st.memory.swap_total): 0);
-    bar($('swapUsed'), swapP);
-    $('swapUsedVal').textContent = `${f2(swapP)}%  (${bytes(st.memory.swap_used)} / ${bytes(st.memory.swap_total||0)})`;
-  }
+  // Disk root
+  Q('diskUsed').textContent = `Used — ${round1(s.disk.used_percent)}%`;
+  setBar(Q('diskBar'), s.disk.used_percent||0);
+  Q('diskTotal').textContent = `Total ${humanBytes(s.disk.total)}  ·  Used ${humanBytes(s.disk.used)}  ·  Free ${humanBytes(s.disk.free)}`;
 
-  if (st.disk){
-    const p = (st.disk.total? st.disk.used*100/st.disk.total : 0);
-    bar($('diskUsed'), p);
-    $('diskUsedVal').textContent = f2(p)+'%';
-    $('diskTotal').textContent = bytes(st.disk.total);
-  }
+  // Host
+  const h=s.host||{};
+  const up = h.uptime ? `${Math.floor(h.uptime/3600)}h ${(Math.floor(h.uptime/60)%60)}m` : '';
+  Q('hostInfo').textContent =
+    `Hostname  ${h.hostname||''}\nUptime    ${up}\nPlatform  ${h.platform||''} ${h.platform_version||''}\nKernel    ${h.kernel_version||''} / ${h.kernel_arch||h.kernel_architecture||''}`;
 
-  if (st.host){
-    const up = (st.host.uptime||0);
-    const d = Math.floor(up/86400), h = Math.floor((up%86400)/3600), m = Math.floor((up%3600)/60);
-    $('hostInfo').textContent =
-      `Hostname   ${st.host.hostname}\n`+
-      `Uptime     ${d}d ${h}h ${m}m\n`+
-      `Platform   ${st.host.platform} ${st.host.platform_version}\n`+
-      `Kernel     ${st.host.kernel_version} / ${st.host.kernel_arch}`;
-  }
+  // Net rates
+  const nbody = document.querySelector('#tblNet tbody');
+  nbody.innerHTML = (s.net_rates||[]).map(x =>
+    `<tr><td class="mono">${x.name}</td>
+      <td class="right mono">${humanBytes(x.rx_bps)}/s</td>
+      <td class="right mono">${humanBytes(x.tx_bps)}/s</td>
+      <td class="right mono">${round1(x.rx_pps)}</td>
+      <td class="right mono">${round1(x.tx_pps)}</td></tr>`
+  ).join('') || `<tr><td class="muted" colspan="5">No interfaces</td></tr>`;
 
-  const tn = document.querySelector('#tblNet tbody');
-  if (Array.isArray(st.net_rates) && st.net_rates.length){
-    tn.innerHTML = st.net_rates.map(n =>
-      `<tr><td class="mono">${n.name}</td>`+
-      `<td class="mono">${bytes(n.rx_bytes_per_sec)}/s</td>`+
-      `<td class="mono">${bytes(n.tx_bytes_per_sec)}/s</td>`+
-      `<td class="mono small">${f2(n.rx_pkts_per_sec)}</td>`+
-      `<td class="mono small">${f2(n.tx_pkts_per_sec)}</td></tr>`
-    ).join('');
-  } else {
-    tn.innerHTML = '<tr><td colspan="5" class="muted">No data</td></tr>';
-  }
+  // Disk I/O
+  const dbody = document.querySelector('#tblDisk tbody');
+  dbody.innerHTML = (s.disk_io||[]).map(x =>
+    `<tr><td class="mono">${x.name}</td>
+      <td class="right mono">${humanBytes(x.read_bps)}/s</td>
+      <td class="right mono">${humanBytes(x.write_bps)}/s</td>
+      <td class="right mono">${round1(x.read_iops)}</td>
+      <td class="right mono">${round1(x.write_iops)}</td>
+      <td class="right mono">${round1(x.util_pct)}</td></tr>`
+  ).join('') || `<tr><td class="muted" colspan="6">No devices</td></tr>`;
 
-  const td = document.querySelector('#tblDisk tbody');
-  if (Array.isArray(st.disk_rates) && st.disk_rates.length){
-    td.innerHTML = st.disk_rates.map(d =>
-      `<tr><td class="mono">${d.name}</td>`+
-      `<td class="mono">${bytes(d.read_bytes_per_sec)}/s</td>`+
-      `<td class="mono">${bytes(d.write_bytes_per_sec)}/s</td>`+
-      `<td class="mono small">${f2(d.read_ops_per_sec)}</td>`+
-      `<td class="mono small">${f2(d.write_ops_per_sec)}</td></tr>`
-    ).join('');
-  } else {
-    td.innerHTML = '<tr><td colspan="5" class="muted">No data</td></tr>';
-  }
+  // Filesystems
+  const fsBody = document.querySelector('#tblFs tbody');
+  fsBody.innerHTML = (s.filesystems||[]).map(f =>
+    `<tr><td class="mono">${f.mount}</td><td class="mono">${f.fs}</td>
+      <td class="right mono">${round1(f.used_percent)}</td>
+      <td class="right mono">${humanBytes(f.used)}</td>
+      <td class="right mono">${humanBytes(f.total)}</td></tr>`
+  ).join('') || `<tr><td class="muted" colspan="5">No filesystems</td></tr>`;
 
-  const tp = document.querySelector('#tblProcs tbody');
-  if (Array.isArray(st.top_procs) && st.top_procs.length){
-    tp.innerHTML = st.top_procs.map(p =>
-      `<tr><td class="mono">${p.pid}</td><td class="mono">${p.name||''}</td>`+
-      `<td class="mono">${f2(p.cpu_percent)}</td><td class="mono">${f2(p.mem_percent)}</td></tr>`
-    ).join('');
-  } else {
-    tp.innerHTML = '<tr><td colspan="4" class="muted">No data</td></tr>';
-  }
+  // Top procs
+  const pBody = document.querySelector('#tblProcs tbody');
+  pBody.innerHTML = (s.top_procs||[]).map(p =>
+    `<tr><td class="mono">${p.pid}</td><td class="mono">${p.name}</td>
+      <td class="right mono">${round1(p.cpu_percent)}</td>
+      <td class="right mono">${round1(p.mem_percent)}</td></tr>`
+  ).join('') || `<tr><td class="muted" colspan="4">No data</td></tr>`;
 }
 
 async function tick(){
   try{
-    const res = await fetch('/api/system',{cache:'no-store'});
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    const st = await res.json();
-    render(st);
+    const res = await fetch('/api/system', {cache:'no-store'});
+    const s = await res.json();
+    render(s);
   }catch(e){
     console.error(e);
   }

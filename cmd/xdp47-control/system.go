@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/shirou/gopsutil/v3/cpu"
@@ -17,51 +17,26 @@ import (
 	"github.com/shirou/gopsutil/v3/process"
 )
 
-//
-// ---------- Типове за отговора ----------
-//
-
-type ProcLite struct {
-	PID  int32   `json:"pid"`
-	Name string  `json:"name"`
-	CPU  float64 `json:"cpu_percent"`
-	MemP float64 `json:"mem_percent"`
-}
-
-type NetRate struct {
-	Name  string  `json:"name"`
-	RXBps float64 `json:"rx_bytes_per_sec"`
-	TXBps float64 `json:"tx_bytes_per_sec"`
-	RXPps float64 `json:"rx_pkts_per_sec"`
-	TXPps float64 `json:"tx_pkts_per_sec"`
-}
-
-type DiskRate struct {
-	Name       string  `json:"name"`
-	ReadBps    float64 `json:"read_bytes_per_sec"`
-	WriteBps   float64 `json:"write_bytes_per_sec"`
-	ReadOpsPs  float64 `json:"read_ops_per_sec"`
-	WriteOpsPs float64 `json:"write_ops_per_sec"`
-}
-
 type SystemStats struct {
-	TimeUTC time.Time `json:"time_utc"`
-
-	Host *host.InfoStat `json:"host"`
-	Load *load.AvgStat  `json:"load"`
+	TimeUTC time.Time      `json:"time_utc"`
+	Host    *host.InfoStat `json:"host"`
+	Load    *load.AvgStat  `json:"load"`
 
 	CPU struct {
 		PercentTotal float64   `json:"percent_total"`
 		PercentCore  []float64 `json:"percent_core"`
+		MHzAvg       float64   `json:"mhz_avg"`
+		MHzPerCore   []float64 `json:"mhz_per_core"`
 	} `json:"cpu"`
 
 	Memory struct {
-		Total    uint64  `json:"total"`
-		Used     uint64  `json:"used"`
-		Free     uint64  `json:"free"`
-		UsedP    float64 `json:"used_percent"`
-		SwapUsed uint64  `json:"swap_used"`
-		SwapTot  uint64  `json:"swap_total"`
+		Total     uint64  `json:"total"`
+		Used      uint64  `json:"used"`
+		Free      uint64  `json:"free"`
+		UsedP     float64 `json:"used_percent"`
+		SwapTotal uint64  `json:"swap_total"`
+		SwapUsed  uint64  `json:"swap_used"`
+		SwapP     float64 `json:"swap_percent"`
 	} `json:"memory"`
 
 	Disk struct {
@@ -73,58 +48,117 @@ type SystemStats struct {
 		Mountpoint string  `json:"mountpoint"`
 	} `json:"disk"`
 
-	// моментни ниско-ниво броячи (както преди)
+	Filesystems []FsUsage `json:"filesystems"`
+
+	DiskIORates []DiskRate `json:"disk_io"`
+
+	NetRates []NetRate `json:"net_rates"`
+
 	Net []net.IOCountersStat `json:"net"`
 
-	// ново: изчислени rate-ове спрямо предишна проба
-	NetRates  []NetRate  `json:"net_rates"`
-	DiskRates []DiskRate `json:"disk_rates"`
-
-	// ново: процеси
-	ProcsTotal int        `json:"procs_total"`
-	TopProcs   []ProcLite `json:"top_procs"`
+	TopProcs []TopProc `json:"top_procs"`
 }
 
-//
-// ---------- Състояние за диференциали (rates) ----------
-//
+type FsUsage struct {
+	Mount string  `json:"mount"`
+	Fs    string  `json:"fs"`
+	Total uint64  `json:"total"`
+	Used  uint64  `json:"used"`
+	UsedP float64 `json:"used_percent"`
+}
 
-var (
-	prevMu     sync.Mutex
-	prevSample struct {
-		At   time.Time
-		Net  map[string]net.IOCountersStat
-		Disk map[string]disk.IOCountersStat
+type DiskRate struct {
+	Name      string  `json:"name"`
+	ReadBps   float64 `json:"read_bps"`
+	WriteBps  float64 `json:"write_bps"`
+	ReadIOPS  float64 `json:"read_iops"`
+	WriteIOPS float64 `json:"write_iops"`
+	UtilPct   float64 `json:"util_pct"`
+}
+
+type NetRate struct {
+	Name  string  `json:"name"`
+	RxBps float64 `json:"rx_bps"`
+	TxBps float64 `json:"tx_bps"`
+	RxPps float64 `json:"rx_pps"`
+	TxPps float64 `json:"tx_pps"`
+}
+
+type TopProc struct {
+	PID  int32   `json:"pid"`
+	Name string  `json:"name"`
+	CPU  float64 `json:"cpu_percent"`
+	Mem  float64 `json:"mem_percent"`
+}
+
+type prevSample struct {
+	ts   time.Time
+	net  map[string]net.IOCountersStat
+	disk map[string]disk.IOCountersStat
+}
+
+var last prevSample
+
+func diskUtilPercent(cur, pv disk.IOCountersStat, dt float64) float64 {
+	if dt <= 0 {
+		return 0
 	}
-)
+	var deltaMS float64
 
-//
-// ---------- HTTP Handler: GET /api/system ----------
-//
+	if cur.IoTime > 0 && cur.IoTime >= pv.IoTime {
+		deltaMS = float64(cur.IoTime - pv.IoTime)
+	} else if cur.WeightedIO > 0 && cur.WeightedIO >= pv.WeightedIO {
+		deltaMS = float64(cur.WeightedIO - pv.WeightedIO)
+	} else {
+		if cur.ReadTime >= pv.ReadTime || cur.WriteTime >= pv.WriteTime {
+			deltaMS = float64((cur.ReadTime - pv.ReadTime) + (cur.WriteTime - pv.WriteTime))
+		}
+	}
+
+	util := (deltaMS / (dt * 1000.0)) * 100.0
+	if util < 0 {
+		util = 0
+	}
+	if util > 100 {
+		util = 100
+	}
+	return util
+}
 
 func apiSystem(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 1200*time.Millisecond)
 	defer cancel()
 
-	st := SystemStats{TimeUTC: time.Now().UTC()}
+	now := time.Now()
+	st := SystemStats{TimeUTC: now.UTC()}
 
-	// host + load
 	if hi, err := host.InfoWithContext(ctx); err == nil {
 		st.Host = hi
 	}
 	if la, err := load.AvgWithContext(ctx); err == nil {
-		st.Load = la // UI-то ти вече го ползва (Load1, Load5, Load15)
+		st.Load = la
 	}
 
-	// cpu
 	if p, err := cpu.PercentWithContext(ctx, 200*time.Millisecond, false); err == nil && len(p) > 0 {
 		st.CPU.PercentTotal = p[0]
 	}
-	if pc, err := cpu.PercentWithContext(ctx, 200*time.Millisecond, true); err == nil {
+	if pc, err := cpu.PercentWithContext(ctx, 0, true); err == nil {
 		st.CPU.PercentCore = pc
 	}
 
-	// memory + swap
+	if infos, err := cpu.InfoWithContext(ctx); err == nil && len(infos) > 0 {
+		mhz := make([]float64, 0, len(infos))
+		var sum float64
+		for _, inf := range infos {
+			mhz = append(mhz, inf.Mhz)
+			sum += inf.Mhz
+		}
+		st.CPU.MHzPerCore = mhz
+		if len(mhz) > 0 {
+			st.CPU.MHzAvg = sum / float64(len(mhz))
+		}
+	}
+
 	if vm, err := mem.VirtualMemoryWithContext(ctx); err == nil {
 		st.Memory.Total = vm.Total
 		st.Memory.Used = vm.Used
@@ -132,11 +166,13 @@ func apiSystem(w http.ResponseWriter, r *http.Request) {
 		st.Memory.UsedP = vm.UsedPercent
 	}
 	if sm, err := mem.SwapMemoryWithContext(ctx); err == nil {
+		st.Memory.SwapTotal = sm.Total
 		st.Memory.SwapUsed = sm.Used
-		st.Memory.SwapTot = sm.Total
+		if sm.Total > 0 {
+			st.Memory.SwapP = (float64(sm.Used) / float64(sm.Total)) * 100
+		}
 	}
 
-	// disk (usage за /)
 	if du, err := disk.UsageWithContext(ctx, "/"); err == nil {
 		st.Disk.Path = du.Path
 		st.Disk.Total = du.Total
@@ -146,113 +182,159 @@ func apiSystem(w http.ResponseWriter, r *http.Request) {
 		st.Disk.Mountpoint = du.Path
 	}
 
-	// network – моментни броячи
-	var curNet []net.IOCountersStat
+	if parts, err := disk.PartitionsWithContext(ctx, true); err == nil {
+		fses := make([]FsUsage, 0, len(parts))
+		for _, p := range parts {
+
+			if u, err := disk.UsageWithContext(ctx, p.Mountpoint); err == nil && u.Total > 0 {
+				fses = append(fses, FsUsage{
+					Mount: p.Mountpoint,
+					Fs:    p.Fstype,
+					Total: u.Total,
+					Used:  u.Used,
+					UsedP: u.UsedPercent,
+				})
+			}
+		}
+
+		sort.Slice(fses, func(i, j int) bool { return fses[i].Mount < fses[j].Mount })
+		st.Filesystems = fses
+	}
+
+	var nowNet []net.IOCountersStat
 	if n, err := net.IOCountersWithContext(ctx, true); err == nil {
-		curNet = n
+		nowNet = n
 		st.Net = n
 	}
+	nowDisk, _ := disk.IOCountersWithContext(ctx)
 
-	// disk IO – моментни броячи (за rates)
-	var curDisk map[string]disk.IOCountersStat
-	if d, err := disk.IOCountersWithContext(ctx); err == nil {
-		curDisk = d
-	}
-
-	// изчисли rates според предишната проба (ако има)
-	prevMu.Lock()
-	{
-		now := time.Now()
-		dt := now.Sub(prevSample.At).Seconds()
+	dt := 1.0
+	if !last.ts.IsZero() {
+		dt = now.Sub(last.ts).Seconds()
 		if dt <= 0 {
-			dt = 1
+			dt = 1.0
 		}
-
-		// Net rates
-		if curNet != nil {
-			st.NetRates = make([]NetRate, 0, len(curNet))
-			for _, n := range curNet {
-				var r NetRate
-				r.Name = n.Name
-				if p, ok := prevSample.Net[n.Name]; ok && !prevSample.At.IsZero() {
-					r.RXBps = float64(n.BytesRecv-p.BytesRecv) / dt
-					r.TXBps = float64(n.BytesSent-p.BytesSent) / dt
-					r.RXPps = float64(n.PacketsRecv-p.PacketsRecv) / dt
-					r.TXPps = float64(n.PacketsSent-p.PacketsSent) / dt
-				}
-				st.NetRates = append(st.NetRates, r)
-			}
-		}
-
-		// Disk rates
-		if curDisk != nil {
-			st.DiskRates = st.DiskRates[:0]
-			for name, d := range curDisk {
-				var r DiskRate
-				r.Name = name
-				if p, ok := prevSample.Disk[name]; ok && !prevSample.At.IsZero() {
-					r.ReadBps = float64(d.ReadBytes-p.ReadBytes) / dt
-					r.WriteBps = float64(d.WriteBytes-p.WriteBytes) / dt
-					r.ReadOpsPs = float64(d.ReadCount-p.ReadCount) / dt
-					r.WriteOpsPs = float64(d.WriteCount-p.WriteCount) / dt
-				}
-				st.DiskRates = append(st.DiskRates, r)
-			}
-		}
-
-		// запази текущата проба
-		if prevSample.Net == nil {
-			prevSample.Net = map[string]net.IOCountersStat{}
-		}
-		for _, n := range curNet {
-			prevSample.Net[n.Name] = n
-		}
-		if prevSample.Disk == nil {
-			prevSample.Disk = map[string]disk.IOCountersStat{}
-		}
-		for k, v := range curDisk {
-			prevSample.Disk[k] = v
-		}
-		prevSample.At = now
 	}
-	prevMu.Unlock()
 
-	// processes (top N)
-	if procs, err := process.ProcessesWithContext(ctx); err == nil {
-		st.ProcsTotal = len(procs)
-
-		type pair struct {
-			P   *process.Process
-			CPU float64
-			Mem float32
-		}
-
-		ps := make([]pair, 0, len(procs))
-		for _, p := range procs {
-			c, _ := p.CPUPercentWithContext(ctx) // при първо извикване може да върне 0
-			m, _ := p.MemoryPercentWithContext(ctx)
-			ps = append(ps, pair{P: p, CPU: c, Mem: m})
-		}
-		sort.Slice(ps, func(i, j int) bool { return ps[i].CPU > ps[j].CPU })
-
-		top := 8
-		if len(ps) < top {
-			top = len(ps)
-		}
-		st.TopProcs = make([]ProcLite, 0, top)
-		for _, it := range ps[:top] {
-			name, _ := it.P.NameWithContext(ctx)
-			st.TopProcs = append(st.TopProcs, ProcLite{
-				PID: it.P.Pid, Name: name, CPU: it.CPU, MemP: float64(it.Mem),
+	if len(nowNet) > 0 {
+		prevMap := last.net
+		st.NetRates = make([]NetRate, 0, len(nowNet))
+		for _, cur := range nowNet {
+			var rxBps, txBps, rxPps, txPps float64
+			if prevMap != nil {
+				if pv, ok := prevMap[cur.Name]; ok {
+					rxBps = float64(cur.BytesRecv-pv.BytesRecv) / dt
+					txBps = float64(cur.BytesSent-pv.BytesSent) / dt
+					rxPps = float64(cur.PacketsRecv-pv.PacketsRecv) / dt
+					txPps = float64(cur.PacketsSent-pv.PacketsSent) / dt
+				}
+			}
+			st.NetRates = append(st.NetRates, NetRate{
+				Name:  cur.Name,
+				RxBps: safePos(rxBps),
+				TxBps: safePos(txBps),
+				RxPps: safePos(rxPps),
+				TxPps: safePos(txPps),
 			})
 		}
+		sort.Slice(st.NetRates, func(i, j int) bool { return st.NetRates[i].Name < st.NetRates[j].Name })
 	}
 
-	// headers (no-cache за живо усещане в UI)
+	if len(nowDisk) > 0 {
+		prevMap := last.disk
+		st.DiskIORates = make([]DiskRate, 0, len(nowDisk))
+		for name, cur := range nowDisk {
+			var rbps, wbps, riops, wiops, util float64
+			if prevMap != nil {
+				if pv, ok := prevMap[name]; ok {
+					rbps = float64(cur.ReadBytes-pv.ReadBytes) / dt
+					wbps = float64(cur.WriteBytes-pv.WriteBytes) / dt
+					riops = float64(cur.ReadCount-pv.ReadCount) / dt
+					wiops = float64(cur.WriteCount-pv.WriteCount) / dt
+					util = diskUtilPercent(cur, pv, dt)
+				}
+			}
+			st.DiskIORates = append(st.DiskIORates, DiskRate{
+				Name:      name,
+				ReadBps:   safePos(rbps),
+				WriteBps:  safePos(wbps),
+				ReadIOPS:  safePos(riops),
+				WriteIOPS: safePos(wiops),
+				UtilPct:   clamp(util, 0, 100),
+			})
+		}
+		sort.Slice(st.DiskIORates, func(i, j int) bool { return st.DiskIORates[i].Name < st.DiskIORates[j].Name })
+	}
+
+	const topN = 6
+	if procs, err := process.ProcessesWithContext(ctx); err == nil {
+		type row struct {
+			P *process.Process
+			C float64
+			M float64
+		}
+		rows := make([]row, 0, len(procs))
+
+		deadline, _ := context.WithTimeout(ctx, 500*time.Millisecond)
+		for _, p := range procs {
+			cpuP, _ := p.CPUPercentWithContext(deadline)
+			if cpuP <= 0 {
+				continue
+			}
+			memP, _ := p.MemoryPercentWithContext(deadline)
+			rows = append(rows, row{P: p, C: cpuP, M: float64(memP)})
+		}
+		sort.Slice(rows, func(i, j int) bool { return rows[i].C > rows[j].C })
+		if len(rows) > topN {
+			rows = rows[:topN]
+		}
+		out := make([]TopProc, 0, len(rows))
+		for _, r := range rows {
+			name, _ := r.P.NameWithContext(ctx)
+			out = append(out, TopProc{
+				PID:  r.P.Pid,
+				Name: name,
+				CPU:  r.C,
+				Mem:  r.M,
+			})
+		}
+		st.TopProcs = out
+	}
+
+	last = prevSample{
+		ts:   now,
+		net:  toNetMap(st.Net),
+		disk: nowDisk,
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Expires", "0")
-
 	_ = json.NewEncoder(w).Encode(st)
+}
+
+func toNetMap(arr []net.IOCountersStat) map[string]net.IOCountersStat {
+	m := make(map[string]net.IOCountersStat, len(arr))
+	for _, x := range arr {
+		m[x.Name] = x
+	}
+	return m
+}
+
+func safePos(x float64) float64 {
+	if x < 0 || math.IsNaN(x) || math.IsInf(x, 0) {
+		return 0
+	}
+	return x
+}
+
+func clamp(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
