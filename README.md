@@ -1,235 +1,234 @@
-# XDP47 — Minimal Edge Rollout Orchestrator (MVP)
+# XDP47 — Edge Rollout Orchestrator (Enhanced Edition)
 
-**Status:** developer-friendly MVP  
-**Components:** Go control plane (REST + lightweight HTML UI), Go agent, PostgreSQL
+## Project Overview
 
-This MVP demonstrates a simple but realistic “device registry + rollout scheduler” for small fleets of kiosks/POS/edge nodes. It focuses on zero-touch device registration, periodic heartbeats, and wave-based rollouts with per-wave history. Security is simplified to a shared bearer token to keep local development fast.
+**XDP47** is a lightweight control plane and agent system for orchestrating software updates and configuration changes across fleets of edge devices such as kiosks, POS terminals, gateways, or IoT nodes.  The project began as a minimal MVP with support for device registration, heartbeat reporting, and wave‑based rollouts.  It has since evolved to include rich deployment features, multi‑tenant management, and a polished user interface.  XDP47 is written in Go and uses PostgreSQL for persistent storage.
 
----
+## Key Features
 
-## 1) What’s included (scope)
+The current version of XDP47 extends the MVP with several new aggregates and capabilities:
 
-**Implemented now**
-- Zero-touch claim: an agent registers and receives a stable `device_id`. The agent caches it on disk and reuses it across restarts.
-- Heartbeats: devices post health and timestamps on an interval.
-- Rollouts: create → start → execute in waves; each wave is recorded in `rollout_runs`; retry clones a rollout and starts it.
-- Scheduler controls: wave interval, heartbeat “grace” window, require “ok” health, and skip-offline behavior (all via environment).
-- Simple auth model for dev: public GETs; protected POSTs via a shared bearer token.
-- HTML UI: devices view with auto-refresh; rollouts view with create/start/retry/details.
-- Persistent storage: PostgreSQL tables for devices, rollouts, rollout_runs.
-- Logging: JSON logs with `request_id`; heartbeat logs include `device_id`.
+- **Device registration and heartbeats:** Agents claim a unique `device_id` on first boot and cache it locally.  They post regular heartbeat messages with timestamps, synthetic CPU/memory metrics, and health status.
+- **Wave‑based rollouts:** Operators can draft, start, retry, or abort rollouts.  Devices matching a label selector are distributed into waves.  Each wave records its result (`completed`, `partial`, `failed`, `aborted`).
+- **Artifacts:** Rollouts reference an `artifact_id` that points to the deployable package.  Artifacts store the URI, type, version, checksum, optional signature, and metadata.
+- **Deployment policies:** Policies customize rollout behaviour—requiring healthy devices (`require_ok`), skipping offline devices, setting a heartbeat grace period, enforcing minimum success ratios, capping failures per wave, and deciding whether to abort if no devices are eligible.
+- **Tenants and API tokens:** A multi‑tenant model isolates data per tenant.  Each tenant can generate API tokens with scoped permissions.  The control plane checks the token against the `api_tokens` table before falling back to a shared dev token.
+- **Scheduler controls:** Environment variables tune wave interval, heartbeat grace, health requirements and skip‑offline behaviour.  When a rollout references a policy, its settings override the defaults.
+- **Authentication:** In development, a shared bearer token secures POST endpoints.  In multi‑tenant mode, per‑tenant tokens take precedence.
+- **Rich HTML UI:** A single‑page UI lists devices, rollouts, policies, artifacts, tenants, tokens, and system metrics.  Forms allow creating and managing all aggregates.  Dynamic backgrounds and particle animations enhance the experience, and the JavaScript/CSS has been modularized for maintainability.
+- **Persistent storage:** PostgreSQL tables store devices, rollouts, rollout runs, artifacts, policies, tenants and API tokens.
+- **Structured logging:** All API requests and heartbeat events include a `request_id` and structured fields for easy correlation.
 
-**Explicitly not included (by design, for this MVP)**
-- OIDC/SSO/RBAC, artifact registry and signing, policy engine and auto-rollback on health breaches, eBPF collectors/metrics dashboards, mTLS, reports/webhooks/remote exec. These can be phased in later.
+## Architecture
 
----
+XDP47 follows a classic control plane / agent design:
 
-## 2) High-level architecture
+- **Control plane:** A Go service built on Chi provides REST endpoints and an HTML UI.  Middleware injects request IDs, logs requests and responses in JSON, and recovers from panics.  The control plane manages rollouts through a scheduler that selects eligible devices by tenant and label selector, splits them into waves, applies deployment policies, and records per‑wave runs.  The control plane persists data in PostgreSQL.
+- **Agent:** A lightweight Go binary installed on each device reads configuration from the environment.  It registers (claims) the device, caches the returned ID, sends periodic heartbeat messages, and applies version/channel updates when instructed by the scheduler.
+- **Auth:** The API checks bearer tokens against the `api_tokens` table; if none match, it falls back to a global `XDP47_AGENT_TOKEN` for backwards compatibility.
+- **UI:** Static HTML pages served from embedded assets display device lists, rollout forms, policy lists, artifact registries, tenant/token management, and system metrics.  Each page loads separate CSS and JavaScript modules to keep the markup clean.
 
-**Control plane (Go):**
-- Chi router with middleware for request IDs, structured logging, recovery
-- REST endpoints for devices and rollouts
-- Scheduler that selects devices by label selector, splits them into waves, and writes per-wave run results
-- PostgreSQL store (migrations included)
+## Domain Model
 
-**Agent (Go):**
-- Reads env configuration
-- Claims a device if no cached ID is found, else reuses the cached ID
-- Sends heartbeats on a fixed interval with demo CPU/memory stats and health status
+XDP47 defines several aggregates.  Each aggregate is a root entity with its own lifecycle and invariants:
 
-**Dev-friendly auth:**
-- Shared token in env: `XDP47_AGENT_TOKEN`
-- Control plane checks `Authorization: Bearer <token>` on protected POST endpoints
-- Device/rollout listing endpoints remain public to simplify the UI during development
+### Device
 
----
+| Field        | Description                               |
+|--------------|-------------------------------------------|
+| `id`         | Stable identifier returned at claim time   |
+| `tenant`     | Tenant that owns the device                |
+| `labels`     | JSONB of string key/value pairs            |
+| `status`     | Health status (`ok`, `warn`, `crit`, `unknown`) |
+| `last_seen`  | Timestamp of last heartbeat                |
+| `location`   | Optional physical location                 |
+| `version`    | Software version applied by last rollout   |
+| `channel`    | Release channel (dev, canary, prod)        |
+| `created_at` | When the device was initially claimed      |
 
-## 3) Aggregates and core entities
+Devices register via `POST /api/devices/claim` and update via `POST /api/devices/{id}/heartbeat`.  The control plane ensures the device exists and updates its `last_seen`, `status`, and metrics.
 
-We model **two aggregates** in the MVP:
+### Rollout
 
-1. **Device aggregate**  
-   - Identity: `device_id` (stable, cached by the agent)  
-   - Attributes: tenant, labels, status (health), last_seen, optional location, version, channel  
-   - Behaviors: claim, heartbeat update
+| Field        | Description                                              |
+|--------------|----------------------------------------------------------|
+| `id`         | Unique identifier for the rollout                        |
+| `tenant`     | Tenant that owns the rollout                             |
+| `artifact_id`| ID of the artifact to deploy                             |
+| `channel`    | Target channel (dev/canary/prod)                         |
+| `selector`   | JSONB map; devices whose labels include all entries are selected |
+| `waves`      | Number of waves; devices are distributed evenly across waves |
+| `policy_id`  | Optional policy controlling success/failure thresholds    |
+| `status`     | Lifecycle status (`draft`, `running`, `completed`, `failed`, `aborted`) |
+| `created_at` | Timestamp of creation                                    |
 
-2. **Rollout aggregate**  
-   - Identity: `rollout_id`  
-   - Attributes: tenant, artifact, channel, selector (labels), waves, status, created_at  
-   - Behaviors: create (draft), start (schedules waves), retry (clone + start), list runs (history)
+Rollouts are created in draft state.  Starting a rollout launches the scheduler, which iterates through waves and records results.  Operators can retry a rollout (cloning it to a new ID) or abort it mid‑execution.
 
-**Supporting record**  
-- **RolloutRun**: the per-wave execution record (wave_index, status, started_at, finished_at)
+### Rollout Run
 
----
+Internal record of each wave execution:
 
-## 4) Data model (current schema, in words)
+| Field        | Description                           |
+|--------------|---------------------------------------|
+| `id`         | Unique run identifier                 |
+| `rollout_id` | Parent rollout                        |
+| `wave_index` | Wave number (starting at 1)           |
+| `status`     | `running`, `completed`, `partial`, `failed`, `aborted` |
+| `started_at` | Time when the wave began             |
+| `finished_at`| Time when the wave ended             |
+
+### Artifact
+
+Artifacts represent software packages:
+
+| Field      | Description                              |
+|------------|------------------------------------------|
+| `id`       | Artifact ID (string)                     |
+| `tenant`   | Tenant that owns the artifact            |
+| `uri`      | URI or path to the package               |
+| `type`     | Package type (tar, zip, image, etc.)     |
+| `version`  | Version string                           |
+| `sha256`   | SHA‑256 checksum for integrity           |
+| `signature`| Optional cryptographic signature         |
+| `metadata` | JSONB for additional fields              |
+| `created_at` | When the artifact was registered        |
+
+### Deployment Policy
+
+Policies encapsulate rollout rules:
+
+| Field                       | Description                                      |
+|----------------------------|--------------------------------------------------|
+| `id`                        | Policy ID                                      |
+| `tenant`                    | Tenant that owns the policy                    |
+| `name`                      | Friendly name                                  |
+| `require_ok`                | Only devices reporting `ok` are eligible      |
+| `skip_offline`              | Skip offline devices instead of failing wave   |
+| `grace_seconds`             | Allowable heartbeat age for online status      |
+| `min_success_ratio`         | Minimum fraction of successes to continue      |
+| `max_failures_per_wave`     | Maximum allowed failures before aborting       |
+| `abort_on_zero_eligible`    | Abort if no devices are eligible in a wave    |
+| `created_at`                | Creation timestamp                             |
+
+### Tenant
+
+| Field      | Description                                |
+|------------|--------------------------------------------|
+| `id`       | Tenant ID                                   |
+| `name`     | Human‑friendly name                         |
+| `settings` | JSONB of optional tenant settings           |
+| `created_at`| Creation timestamp                          |
+
+### API Token
+
+| Field     | Description                                    |
+|-----------|-------------------------------------------------|
+| `id`      | Token ID                                       |
+| `tenant`  | Associated tenant                              |
+| `name`    | Name for the token (e.g., "CI/CD" or "Admin")  |
+| `hash`    | Hashed token value                             |
+| `scopes`  | Array of strings defining allowed operations   |
+| `created_at` | Creation timestamp                            |
+
+Tokens authenticate calls to protected endpoints.  The control plane compares the provided token hash to the stored `hash` and checks its scopes.
+
+## API Endpoints
+
+### Public GET Endpoints
+
+| Endpoint                           | Purpose                                           |
+|------------------------------------|---------------------------------------------------|
+| `/api/devices`                     | List all devices for the requesting tenant        |
+| `/api/rollouts`                    | List rollouts                                     |
+| `/api/rollouts/{id}/runs`          | List per‑wave execution history                   |
+| `/api/artifacts`                   | List artifacts (optionally filtered by tenant)    |
+| `/api/artifacts/{id}`              | Retrieve an artifact                              |
+| `/api/policies`                    | List policies (optionally filtered by tenant)     |
+| `/api/policies/{id}`               | Retrieve a policy                                 |
+| `/api/tenants`                     | List tenants                                      |
+| `/api/tokens`                      | List API tokens (optionally filtered by tenant)   |
+| `/healthz`                         | Control plane health check                        |
+
+### Protected POST Endpoints
+
+Authenticated with a bearer token.  Token must exist in `api_tokens` or match the shared dev token.
 
 **Devices**
-- `id` (text, PK)
-- `tenant` (text)
-- `labels` (JSONB; key/value)
-- `status` (text; “ok”, “warn”, “crit”, “unknown”)
-- `last_seen` (timestamp)
-- `location`, `version`, `channel` (text, optional)
-- `created_at` (timestamp)
+
+| Endpoint                                  | Purpose                                           |
+|-------------------------------------------|---------------------------------------------------|
+| `POST /api/devices/claim`                 | Register a device and return its `device_id`      |
+| `POST /api/devices/{id}/heartbeat`        | Update heartbeat, status and metrics              |
 
 **Rollouts**
-- `id` (text, PK)
-- `tenant` (text)
-- `artifact` (text; free form for MVP)
-- `channel` (text; e.g., dev/canary/prod)
-- `selector` (JSONB; label match)
-- `waves` (int; number of waves)
-- `status` (text; draft, running, completed, failed)
-- `created_at` (timestamp)
 
-**Rollout Runs**
-- `id` (text, PK)
-- `rollout_id` (text; FK → rollouts)
-- `wave_index` (int; 1..N)
-- `status` (text; running, completed, partial, failed)
-- `started_at`, `finished_at` (timestamps)
+| Endpoint                                      | Purpose                                             |
+|-----------------------------------------------|-----------------------------------------------------|
+| `POST /api/rollouts`                           | Create a draft rollout (specify `artifact_id`, `selector`, `waves`, `channel`, optional `policy_id`) |
+| `POST /api/rollouts/{id}:start`                | Start a rollout; scheduler uses policy or defaults  |
+| `POST /api/rollouts/{id}:retry`                | Clone and restart a rollout                         |
+| `POST /api/rollouts/{id}:abort`                | Abort an active rollout                            |
 
----
+**Artifacts**
 
-## 5) API surface (described, not code)
+| Endpoint            | Purpose                                      |
+|---------------------|----------------------------------------------|
+| `POST /api/artifacts` | Create an artifact (specify `tenant`, `uri`, `type`, `version`, `sha256`, `signature`, `metadata`) |
 
-**Public GET (no token required)**
-- `GET /api/devices` — list all devices; sorted by latest heartbeat
-- `GET /api/rollouts` — list rollouts
-- `GET /api/rollouts/{id}/runs` — list per-wave execution history
-- `GET /healthz` — liveness check
+**Deployment Policies**
 
-**Protected POST (bearer token required)**
-- `POST /api/devices/claim` — an agent claims a device; returns `device_id`
-- `POST /api/devices/{id}/heartbeat` — post heartbeat, update health and last_seen
-- `POST /api/rollouts` — create a rollout (`status=draft`)
-- `POST /api/rollouts/{id}:start` or `/api/rollouts/{id}/start` — start the scheduler for a rollout
-- `POST /api/rollouts/{id}:retry` — clone a rollout to a new id and start it
+| Endpoint           | Purpose                                     |
+|--------------------|---------------------------------------------|
+| `POST /api/policies` | Create a policy (specify `tenant`, `name`, `require_ok`, `skip_offline`, `grace_seconds`, `min_success_ratio`, `max_failures_per_wave`, `abort_on_zero_eligible`) |
 
-**Notes**
-- All JSON responses include `no-cache` headers to keep the UI “live.”
-- Selector values are a JSON map; the UI can construct it from “key=value” lines.
-- Protected endpoints require `Authorization: Bearer <XDP47_AGENT_TOKEN>`.
+**Tenants & Tokens**
 
----
+| Endpoint           | Purpose                                     |
+|--------------------|---------------------------------------------|
+| `POST /api/tenants` | Create a new tenant (specify `name`)           |
+| `POST /api/tokens`  | Create a new API token (specify `tenant`, `name`, `scopes`) |
 
-## 6) UI overview
+## User Interface
 
-**Devices page** (`/ui/devices`)
-- Auto-refreshing table that shows ID, tenant, labels, last seen, health status as a pill, version, channel
-- Independent live clock indicator so users see the page is active even if data is unchanged
+The web UI is divided into several pages.  Each page auto‑refreshes and provides interactive forms.
 
-**Rollouts page** (`/ui/rollouts`)
-- Token input stored in the browser (localStorage) so protected actions can be called from the page
-- Create rollout form: tenant, artifact, channel, waves, selector textarea (key=value per line)
-- Actions per rollout: **Start**, **Retry**, **Details**
-- **Details** opens a modal listing wave runs (index, status, started, finished)
+**Devices:** Shows a sortable, searchable list of devices.  A pill indicates health.  The page displays the current time to show that it is actively refreshing.
 
----
+**Rollouts:** A form lets operators choose a tenant, select an artifact and a deployment policy, set the target channel, specify the number of waves, and enter a label selector.  Each rollout row displays Start, Retry, Abort, and Details buttons.  The Details modal shows wave history.
 
-## 7) Configuration and deployment (local dev)
+**Policies:** Lists all deployment policies with their parameters.  Includes a form to create new policies.
 
-**Docker Compose (dev)**
-- Services: `db` (PostgreSQL), `control`, `agent1`, `agent2`
-- The control plane reads `XDP47_DB_URL`, `XDP47_LISTEN_ADDR`, and scheduler knobs
-- Agents read `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS`, `XDP47_AGENT_TOKEN`
+**Artifacts:** Lists artifacts with ID, URI, type, version, checksum and creation time.  Includes a form to register new artifacts.
 
-**Agent identity persistence**
-- The agent writes the claimed device_id into `/var/lib/xdp47/device_id` (configurable via `XDP47_STATE_DIR`)
-- In the compose file, each agent service mounts its own named volume at `/var/lib/xdp47` so IDs persist across restarts
+**Tenants & Tokens:** Lists tenants and their API tokens.  Operators can add tenants and issue tokens with specific scopes.
 
-**Scheduler tuning** (environment on the control service)
-- `XDP47_SCHED_INTERVAL` — delay between waves (e.g., `10s`)
-- `XDP47_SCHED_GRACE` — consider a device offline if `last_seen` is older than this (e.g., `90s`)
-- `XDP47_SCHED_REQUIRE_OK` — when true, only devices reporting status “ok” participate
-- `XDP47_SCHED_SKIP_OFFLINE` — when true, offline devices are skipped instead of failing the entire wave
+**System:** Displays system metrics for the control plane host—CPU, memory, swap, load, disk usage, network I/O, top processes, and more.
 
-**Auth token**
-- Control and agents share the same token value via `XDP47_AGENT_TOKEN`
-- The UI uses a token field on the rollouts page for protected actions (create/start/retry)
+## Configuration & Deployment
 
----
+The included `docker-compose.dev.yml` spins up PostgreSQL, the control plane, and two agents.  The control plane reads these environment variables:
 
-## 8) Operational behavior
+| Variable                  | Description                                                        |
+|---------------------------|--------------------------------------------------------------------|
+| `XDP47_DB_URL`           | PostgreSQL DSN                                                     |
+| `XDP47_LISTEN_ADDR`      | Address and port for the control plane (default `:8080`)           |
+| `XDP47_AGENT_TOKEN`      | Shared bearer token for dev mode                                   |
+| `XDP47_SCHED_INTERVAL`   | Delay between waves (e.g., `10s`)                                  |
+| `XDP47_SCHED_GRACE`      | Heartbeat grace period (e.g., `90s`)                               |
+| `XDP47_SCHED_REQUIRE_OK` | Require devices to report `ok` to participate in a wave (`true`/`false`) |
+| `XDP47_SCHED_SKIP_OFFLINE`| Skip offline devices instead of failing the wave (`true`/`false`)  |
 
-**Rollout execution**
-- Devices matched by selector are split round-robin into N waves
-- For each wave, the scheduler applies the artifact/channel to eligible devices
-- A wave is marked *completed/partial/failed* based on apply outcomes; run history is recorded
-- If a wave has zero successful applies, the rollout is marked **failed** and stops; otherwise it proceeds after the configured interval
-- Final rollout status becomes **completed** if all waves succeed or **failed** if an unrecoverable condition is met
+Agents read:
 
-**Device heartbeats**
-- Agents send a heartbeat every few seconds with a timestamp, demo CPU and memory numbers, and a status string
-- The control plane updates device status and `last_seen` and logs a JSON record including the `device_id` and `request_id`
+| Variable              | Description                                                        |
+|-----------------------|--------------------------------------------------------------------|
+| `XDP47_CONTROL_URL`   | URL of the control plane (e.g., `http://control:8080`)             |
+| `XDP47_TENANT`        | Tenant string to claim and report                                  |
+| `XDP47_DEVICE_LABELS` | Comma‑separated key=value pairs for label selectors (e.g., `role=kiosk,store=sofia-01`) |
+| `XDP47_AGENT_TOKEN`   | Bearer token matching the control plane                            |
+| `XDP47_STATE_DIR`     | Directory to cache the device ID (default `/var/lib/xdp47`)        |
 
----
+To run locally:
 
-## 9) Logging and troubleshooting
-
-**Structured logs**
-- Each HTTP request has a `request_id` for correlation
-- Heartbeat logs include `device_id`, status, CPU/mem samples, and tags
-
-**Quick checks**
-- `/healthz` should return “ok”
-- `/api/devices` and `/api/rollouts` should return JSON arrays
-- If POSTs return “unauthorized,” verify the token in the request matches `XDP47_AGENT_TOKEN` configured on the control service
-- If rollouts fail immediately, check `XDP47_SCHED_GRACE` and whether RequireOK/SkipOffline are set too strictly for your demo data
-
----
-
-## 10) Known limitations and next steps
-
-**Current limitations**
-- No OIDC/SSO/RBAC; a single shared bearer token is used for dev convenience
-- No artifact registry or signature verification; “apply” is simulated by updating device version/channel
-- No policy engine or automated rollback on health breaches
-- No eBPF collectors, time-series metrics, dashboards, webhooks, or reports
-- No mTLS; transport is plain HTTP inside the dev network
-
-**Recommended next steps**
-- Introduce artifact management and signed deployments
-- Add a basic policy engine and health-based rollback gates
-- Switch the dev token to per-tenant tokens; add user/RBAC and OIDC for the UI
-- Expand observability (OTel metrics/traces/logs, basic dashboards)
-- Add WebSocket/SSE bus for real-time UI updates beyond polling
-
----
-
-## 11) How to validate the MVP (manual test plan)
-
-**Initial bring-up**
-1. Start docker compose for db, control, and two agents.  
-2. Confirm the control logs show DB migrations and both agents claiming device IDs.
-
-**Devices**
-1. Open the Devices page and verify both devices appear with labels and last-seen values.  
-2. Ensure the list auto-refreshes and the “Now” indicator advances each second.
-
-**Rollouts (via UI)**
-1. Open the Rollouts page and enter your bearer token in the token field.  
-2. Create a rollout with tenant “demo-tenant”, selector `role=kiosk`, 2 waves.  
-3. Start the rollout and open Details to see wave run entries change from running to completed.  
-4. Use **Retry** to clone and re-run the rollout; verify a new rollout id appears.
-
-**Rollouts (via API)**
-1. Create a rollout with a POST using the bearer token.  
-2. Start it with POST to `:start` or `/start`.  
-3. List runs and confirm two waves completed.
-
-If any step fails, check: token value, scheduler knobs, and control logs for errors.
-
----
-
-## 12) Why this MVP matters
-
-Although intentionally small, the MVP exercises the core lifecycle of an edge orchestrator:
-- reliable identity per device  
-- regular liveness signals  
-- safe, paced rollouts across a dynamic fleet  
-- auditability via per-wave run history
-
-It gives a solid, extensible foundation to add artifacts, policies, security, and observability without rewriting the basics.
+```bash
+docker compose -f docker/docker-compose.dev.yml up --build
