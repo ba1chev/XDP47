@@ -27,12 +27,17 @@ func main() {
 		for i := 0; i < 6; i++ {
 			store, err = xdb.Connect(ctx, dbURL)
 			if err == nil {
-				if err = store.Migrate(ctx); err == nil {
-					_ = store.MigrateRollouts(ctx)
-					_ = store.MigrateScheduler(ctx)
-					log.Printf("[db] connected & migrated: %s", redacted(dbURL))
-					break
-				}
+                if err = store.Migrate(ctx); err == nil {
+                    // Ensure all domain tables are created before serving requests. Order
+                    // does not matter, but we keep devices first for backward
+                    // compatibility.
+                    _ = store.MigrateArtifacts(ctx)
+                    _ = store.MigratePolicies(ctx)
+                    _ = store.MigrateRollouts(ctx)
+                    _ = store.MigrateScheduler(ctx)
+                    log.Printf("[db] connected & migrated: %s", redacted(dbURL))
+                    break
+                }
 			}
 
 			log.Printf("[db] connect/migrate failed: %v (retrying...)", err)
@@ -75,6 +80,16 @@ func main() {
 	r.With(mustAuth).Post("/api/rollouts/{id}/start", startRollout)
 	r.Get("/api/rollouts/{id}/runs", getRolloutRuns)
 	r.With(mustAuth).Post("/api/rollouts/{id}:retry", retryRollout)
+
+    // artifacts API: list and get are public; create requires authentication
+    r.Get("/api/artifacts", listArtifacts)
+    r.Get("/api/artifacts/{id}", getArtifact)
+    r.With(mustAuth).Post("/api/artifacts", createArtifact)
+
+    // policies API: list and get are public; create requires authentication
+    r.Get("/api/policies", listPolicies)
+    r.Get("/api/policies/{id}", getPolicy)
+    r.With(mustAuth).Post("/api/policies", createPolicy)
 
 	r.Get("/api/system", apiSystem)
 	r.Get("/ui/devices", uiDevices)

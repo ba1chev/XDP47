@@ -9,11 +9,19 @@ import (
     xdb "github.com/example/xdp47/internal/db"
 )
 
+// Options defines scheduling behaviour for a rollout. Fields correspond to
+// configurable knobs controlling timing, gating and health checks. Zero
+// values for MinSuccessRatio and MaxFailuresPerWave disable those checks.
+// When AbortOnZeroEligible is true, waves with no eligible devices cause
+// the rollout to abort.
 type Options struct {
-    WaveInterval   time.Duration 
-    HeartbeatGrace time.Duration 
-    RequireOK      bool          
-    SkipOffline    bool          
+    WaveInterval       time.Duration
+    HeartbeatGrace     time.Duration
+    RequireOK          bool
+    SkipOffline        bool
+    MinSuccessRatio    float64
+    MaxFailuresPerWave int
+    AbortOnZeroEligible bool
 }
 
 
@@ -54,11 +62,12 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
         now := time.Now().UTC()
         _ = store.InsertRolloutRun(ctx, waveID, rollout.ID, wi+1, buckets[wi], "running", &now)
 
-        applied := 0
-        anyFailed := false
+        successes := 0
+        failures := 0
+        eligible := 0
 
         for _, id := range buckets[wi] {
-            
+            // find device info from devs slice
             var dv *xdb.Device
             for i := range devs {
                 if devs[i].ID == id {
@@ -74,39 +83,64 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
 
             if offline {
                 if opt.SkipOffline {
+                    // skipped devices are not counted as eligible when skip flag is set
                     log.Printf("[sched] rollout %s wave %d: device %s SKIPPED (offline)", rollout.ID, wi+1, id)
                     continue
                 }
-                anyFailed = true
+                // offline device counts as failure and eligible
+                failures++
+                eligible++
                 log.Printf("[sched] rollout %s wave %d: device %s FAILED (offline)", rollout.ID, wi+1, id)
                 continue
             }
             if badStatus {
-                anyFailed = true
+                failures++
+                eligible++
                 log.Printf("[sched] rollout %s wave %d: device %s FAILED (status=%s)", rollout.ID, wi+1, id, dv.Status)
                 continue
             }
 
-           
+            // attempt to apply deployment
             if err := store.ApplyVersionChannel(ctx, dv.ID, rollout.Artifact, rollout.Channel); err != nil {
-                anyFailed = true
+                failures++
+                eligible++
                 log.Printf("[sched] rollout %s wave %d: device %s APPLY ERROR: %v", rollout.ID, wi+1, dv.ID, err)
                 continue
             }
-            applied++
+            successes++
+            eligible++
             log.Printf("[sched] rollout %s wave %d: device %s APPLY OK (version=%s, channel=%s)",
                 rollout.ID, wi+1, dv.ID, rollout.Artifact, rollout.Channel)
         }
 
-
-        if applied > 0 && !anyFailed {
+        // If no eligible devices and AbortOnZeroEligible is set, abort rollout.
+        if eligible == 0 {
+            if opt.AbortOnZeroEligible {
+                log.Printf("[sched] rollout %s wave %d: no eligible devices; aborting rollout", rollout.ID, wi+1)
+                _ = store.CompleteRolloutRun(ctx, waveID, "failed", time.Now().UTC())
+                _ = store.UpdateRolloutStatus(ctx, rollout.ID, "failed")
+                return nil
+            }
+            // otherwise treat as successful completion of this wave but nothing was done
             _ = store.CompleteRolloutRun(ctx, waveID, "completed", time.Now().UTC())
-        } else if applied > 0 && anyFailed {
-            _ = store.CompleteRolloutRun(ctx, waveID, "partial", time.Now().UTC())
         } else {
-            _ = store.CompleteRolloutRun(ctx, waveID, "failed", time.Now().UTC())
-            _ = store.UpdateRolloutStatus(ctx, rollout.ID, "failed")
-            return nil
+            // Evaluate gating conditions
+            successRatio := float64(successes) / float64(eligible)
+            failLimitBreached := opt.MaxFailuresPerWave > 0 && failures > opt.MaxFailuresPerWave
+            ratioBreached := opt.MinSuccessRatio > 0 && successRatio < opt.MinSuccessRatio
+            if failLimitBreached || ratioBreached {
+                // gating violated: mark wave failed and abort rollout
+                log.Printf("[sched] rollout %s wave %d: gating breached (successRatio=%.2f, failures=%d)", rollout.ID, wi+1, successRatio, failures)
+                _ = store.CompleteRolloutRun(ctx, waveID, "failed", time.Now().UTC())
+                _ = store.UpdateRolloutStatus(ctx, rollout.ID, "failed")
+                return nil
+            }
+            // Determine status for this wave: partial vs completed
+            if failures > 0 {
+                _ = store.CompleteRolloutRun(ctx, waveID, "partial", time.Now().UTC())
+            } else {
+                _ = store.CompleteRolloutRun(ctx, waveID, "completed", time.Now().UTC())
+            }
         }
 
         if wi < waves-1 {
@@ -117,7 +151,7 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
             }
         }
     }
-
+    // all waves executed; mark rollout completed
     _ = store.UpdateRolloutStatus(ctx, rollout.ID, "completed")
     return nil
 }

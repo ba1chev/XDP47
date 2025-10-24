@@ -34,14 +34,15 @@ func (s *Store) GetRollout(ctx context.Context, id string) (Rollout, error) {
         return out, ErrStoreDisabled
     }
     var selBytes []byte
-
+    // Query selects policy_id as the last column to map into out.PolicyID.  If
+    // policy_id is NULL, Scan will assign an empty string.
     err := s.pool.QueryRow(ctx, `
-        SELECT id, tenant, artifact, channel, selector, waves, status, created_at
+        SELECT id, tenant, artifact, channel, selector, waves, status, created_at, policy_id
         FROM rollouts
         WHERE id = $1
     `, id).Scan(
         &out.ID, &out.Tenant, &out.Artifact, &out.Channel,
-        &selBytes, &out.Waves, &out.Status, &out.CreatedAt,
+        &selBytes, &out.Waves, &out.Status, &out.CreatedAt, &out.PolicyID,
     )
     if err != nil {
         return Rollout{}, err
