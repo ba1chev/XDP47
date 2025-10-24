@@ -253,12 +253,16 @@ document.addEventListener('DOMContentLoaded', function() {
   const canvas = document.getElementById('particle-canvas');
   const ctx = canvas.getContext('2d');
   const particles = [];
-  const numParticles = 150;
+  // Reduce the number of particles to lighten the display
+  const numParticles = 120;
   const maxDistance = 120;
   // Increase the repulsion force significantly so particles visibly flee from
   // the cursor; retain moderate friction so they keep moving
   const repelForce = 5.0;
-  const friction = 0.93;
+  const friction = 0.88;
+  // Separation settings: avoid clustering by pushing particles apart
+  const separationDistance = 100;
+  const separationForce = 0.4;
   let mouseX = null;
   let mouseY = null;
   function resize(){
@@ -268,15 +272,41 @@ document.addEventListener('DOMContentLoaded', function() {
   resize();
   window.addEventListener('resize', resize);
   for(let i=0; i < numParticles; i++){
-    particles.push({x: Math.random() * canvas.width, y: Math.random() * canvas.height, vx:(Math.random()-0.5)*0.5, vy:(Math.random()-0.5)*0.5, size: 2 + Math.random()*2});
+    particles.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      // Give particles a wider initial velocity range for a more energetic feel
+      vx: (Math.random() - 0.5) * 2.0,
+      vy: (Math.random() - 0.5) * 2.0,
+      // Further reduce particle size for a lighter visual effect
+      size: 0.5 + Math.random() * 0.5
+    });
   }
+  // Listen for mouse movements on the window because the canvas has pointer-events:none
   window.addEventListener('mousemove', e => {
-    mouseX = e.clientX;
-    mouseY = e.clientY;
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
   });
   window.addEventListener('mouseout', () => { mouseX = null; mouseY = null; });
   function update(){
     ctx.clearRect(0,0,canvas.width,canvas.height);
+    // Separation repulsion: push particles away from each other if they're too close
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      for (let j = 0; j < particles.length; j++) {
+        if (i === j) continue;
+        const q = particles[j];
+        const dx2 = p.x - q.x;
+        const dy2 = p.y - q.y;
+        const dist2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+        if (dist2 > 0 && dist2 < separationDistance) {
+          const force2 = (separationDistance - dist2) / separationDistance * separationForce;
+          p.vx += (dx2 / dist2) * force2;
+          p.vy += (dy2 / dist2) * force2;
+        }
+      }
+    }
     for(const p of particles){
       if(mouseX !== null && mouseY !== null){
         const dx = p.x - mouseX;
@@ -294,9 +324,9 @@ document.addEventListener('DOMContentLoaded', function() {
       p.y += p.vy;
       p.vx *= friction;
       p.vy *= friction;
-      // Apply a small random drift so particles never fully stop
-      p.vx += (Math.random() - 0.5) * 0.3;
-      p.vy += (Math.random() - 0.5) * 0.3;
+      // Apply a random drift so particles never fully stop moving
+      p.vx += (Math.random() - 0.5) * 0.5;
+      p.vy += (Math.random() - 0.5) * 0.5;
       if(p.x > canvas.width) p.x = 0;
       if(p.x < 0) p.x = canvas.width;
       if(p.y > canvas.height) p.y = 0;
