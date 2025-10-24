@@ -1,24 +1,51 @@
 package main
 
 import (
-	"net/http"
-	"strings"
+    "net/http"
+    "strings"
+
+    xdb "github.com/example/xdp47/internal/db"
 )
 
-func BuildAuthMiddleware(token string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if token == "" {
-				next.ServeHTTP(w, r)
-				return
-			}
-			const prefix = "Bearer "
-			auth := r.Header.Get("Authorization")
-			if !strings.HasPrefix(auth, prefix) || auth[len(prefix):] != token {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
+// BuildAuthMiddleware returns a middleware that authenticates requests based on
+// a bearer token. The provided staticToken is used as a fallback for dev
+// environments. If a database store is available, the middleware also
+// attempts to resolve the incoming token against the api_tokens table. A
+// request is authorized if either the token exists in DB or it matches
+// staticToken. When staticToken is empty and the store is disabled, all
+// requests are allowed. Otherwise, missing or invalid tokens result in 401.
+func BuildAuthMiddleware(staticToken string, store *xdb.Store) func(http.Handler) http.Handler {
+    return func(next http.Handler) http.Handler {
+        return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+            // If no static token and store disabled, skip auth entirely
+            if staticToken == "" && (store == nil || !store.Enabled) {
+                next.ServeHTTP(w, r)
+                return
+            }
+            auth := r.Header.Get("Authorization")
+            const prefix = "Bearer "
+            if !strings.HasPrefix(auth, prefix) {
+                http.Error(w, "unauthorized", http.StatusUnauthorized)
+                return
+            }
+            token := strings.TrimSpace(auth[len(prefix):])
+            if token == "" {
+                http.Error(w, "unauthorized", http.StatusUnauthorized)
+                return
+            }
+            // Check against DB tokens if store is available
+            if store != nil && store.Enabled {
+                if _, err := store.FindToken(r.Context(), token); err == nil {
+                    next.ServeHTTP(w, r)
+                    return
+                }
+            }
+            // Fallback to static token match
+            if staticToken != "" && token == staticToken {
+                next.ServeHTTP(w, r)
+                return
+            }
+            http.Error(w, "unauthorized", http.StatusUnauthorized)
+        })
+    }
 }

@@ -6,11 +6,19 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+    "sync"
 
 	xdb "github.com/example/xdp47/internal/db"
 	scheduler "github.com/example/xdp47/internal/scheduler"
 	"github.com/go-chi/chi/v5"
 )
+
+// rolloutCancels maps rollout IDs to context.CancelFunc. When a rollout is
+// started, its cancel function is stored here. Aborting a rollout will call
+// the cancel function and remove the entry. A sync.Map is used for safe
+// concurrent access. It is declared in this file but shared across all
+// handlers in the package.
+var rolloutCancels sync.Map
 
 func getRolloutRuns(w http.ResponseWriter, r *http.Request) {
 	if store == nil || !store.Enabled {
@@ -207,21 +215,20 @@ func startRollout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
+    // Launch scheduler in a separate goroutine with its own cancellable context.
+    // Store the cancel func so that an abort handler can cancel it.
+    ctx, cancel := context.WithCancel(context.Background())
+    // Replace any existing cancel for this rollout (e.g. if retried quickly)
+    rolloutCancels.Store(id, cancel)
     go func() {
-        // Base options from environment variables as fallback values. These are used
-        // when the rollout does not reference a policy or when specific policy
-        // fields are zero values. Note: environment variables only cover a
-        // subset of scheduler options; fields not covered here default to
-        // zero values (MinSuccessRatio=0, MaxFailuresPerWave=0, AbortOnZeroEligible=false).
+        // prepare scheduler options with env defaults
         opt := scheduler.Options{
             WaveInterval:   parseDurationEnv("XDP47_SCHED_INTERVAL", 8*time.Second),
             HeartbeatGrace: parseDurationEnv("XDP47_SCHED_GRACE", 2*time.Minute),
             RequireOK:      parseBoolEnv("XDP47_SCHED_REQUIRE_OK", false),
             SkipOffline:    parseBoolEnv("XDP47_SCHED_SKIP_OFFLINE", true),
         }
-        // If the rollout specifies a policy, fetch it and override scheduler
-        // options accordingly. Missing policy returns 500 to the client,
-        // but within this goroutine we log and use fallback.
+        // override with policy settings if present
         if ro.PolicyID != "" && store != nil && store.Enabled {
             if p, err := store.GetPolicy(context.Background(), ro.PolicyID); err == nil {
                 opt.RequireOK = p.RequireOK
@@ -232,8 +239,35 @@ func startRollout(w http.ResponseWriter, r *http.Request) {
                 opt.AbortOnZeroEligible = p.AbortOnZeroEligible
             }
         }
-        _ = scheduler.StartRollout(context.Background(), store, ro, opt)
+        // run scheduler; when done remove cancel entry
+        _ = scheduler.StartRollout(ctx, store, ro, opt)
+        rolloutCancels.Delete(id)
     }()
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "running"})
+    w.Header().Set("Content-Type", "application/json")
+    _ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "running"})
+}
+
+// abortRollout handles POST /api/rollouts/{id}:abort. It cancels the running
+// scheduler goroutine for the rollout (if any) and sets the rollout status
+// to "aborted" in the database. The handler requires the DB store to be
+// enabled. A JSON response with the rollout id and new status is returned.
+func abortRollout(w http.ResponseWriter, r *http.Request) {
+    if store == nil || !store.Enabled {
+        http.Error(w, "db store required for scheduler", http.StatusPreconditionFailed)
+        return
+    }
+    id := chi.URLParam(r, "id")
+    // Update rollout status to aborted
+    if err := store.UpdateRolloutStatus(r.Context(), id, "aborted"); err != nil {
+        http.Error(w, err.Error(), http.StatusInternalServerError)
+        return
+    }
+    // Cancel running scheduler if present
+    if v, ok := rolloutCancels.LoadAndDelete(id); ok {
+        if cancel, ok2 := v.(context.CancelFunc); ok2 {
+            cancel()
+        }
+    }
+    w.Header().Set("Content-Type", "application/json")
+    _ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "aborted"})
 }

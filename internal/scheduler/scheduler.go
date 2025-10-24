@@ -55,6 +55,10 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
     for wi := 0; wi < waves; wi++ {
         select {
         case <-ctx.Done():
+            // rollout aborted; update status before exiting
+            if store != nil && store.Enabled {
+                _ = store.UpdateRolloutStatus(context.Background(), rollout.ID, "aborted")
+            }
             return ctx.Err()
         default:
         }
@@ -146,6 +150,10 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
         if wi < waves-1 {
             select {
             case <-ctx.Done():
+                // rollout aborted; update status and exit
+                if store != nil && store.Enabled {
+                    _ = store.UpdateRolloutStatus(context.Background(), rollout.ID, "aborted")
+                }
                 return ctx.Err()
             case <-time.After(opt.WaveInterval):
             }

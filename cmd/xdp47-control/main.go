@@ -20,12 +20,12 @@ func main() {
 	dbURL := os.Getenv("XDP47_DB_URL")
 	agentToken := os.Getenv("XDP47_AGENT_TOKEN")
 
-	if dbURL != "" {
+    if dbURL != "" {
 		ctx := context.Background()
 		var err error
 
 		for i := 0; i < 6; i++ {
-			store, err = xdb.Connect(ctx, dbURL)
+            store, err = xdb.Connect(ctx, dbURL)
 			if err == nil {
                 if err = store.Migrate(ctx); err == nil {
                     // Ensure all domain tables are created before serving requests. Order
@@ -33,6 +33,7 @@ func main() {
                     // compatibility.
                     _ = store.MigrateArtifacts(ctx)
                     _ = store.MigratePolicies(ctx)
+                    _ = store.MigrateTenants(ctx)
                     _ = store.MigrateRollouts(ctx)
                     _ = store.MigrateScheduler(ctx)
                     log.Printf("[db] connected & migrated: %s", redacted(dbURL))
@@ -56,7 +57,7 @@ func main() {
 		addr = ":8080"
 	}
 
-	mustAuth := BuildAuthMiddleware(agentToken)
+    mustAuth := BuildAuthMiddleware(agentToken, store)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -81,6 +82,9 @@ func main() {
 	r.Get("/api/rollouts/{id}/runs", getRolloutRuns)
 	r.With(mustAuth).Post("/api/rollouts/{id}:retry", retryRollout)
 
+    // abort rollout (cancel running scheduler)
+    r.With(mustAuth).Post("/api/rollouts/{id}:abort", abortRollout)
+
     // artifacts API: list and get are public; create requires authentication
     r.Get("/api/artifacts", listArtifacts)
     r.Get("/api/artifacts/{id}", getArtifact)
@@ -92,6 +96,12 @@ func main() {
     r.With(mustAuth).Post("/api/policies", createPolicy)
 
 	r.Get("/api/system", apiSystem)
+
+    // tenants & tokens API
+    r.Get("/api/tenants", listTenants)
+    r.With(mustAuth).Post("/api/tenants", createTenant)
+    r.Get("/api/tokens", listTokens)
+    r.With(mustAuth).Post("/api/tokens", createToken)
 	r.Get("/ui/devices", uiDevices)
 	r.Get("/ui/rollouts", uiRollouts)
 	r.Get("/ui/system", uiSystem)
