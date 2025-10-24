@@ -183,7 +183,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // Further increase repulsion strength for a more dramatic effect
   const repelForce = 5.0;
   // Use a moderate friction to prevent particles from coming to a halt too quickly
-  const friction = 0.96;
+  const friction = 0.93;
   let mouseX = null;
   let mouseY = null;
   function resize(){
@@ -222,8 +222,8 @@ document.addEventListener('DOMContentLoaded', function() {
       p.vx *= friction;
       p.vy *= friction;
       // Add a small random drift so the particles never fully stop moving
-      p.vx += (Math.random() - 0.5) * 0.1;
-      p.vy += (Math.random() - 0.5) * 0.1;
+      p.vx += (Math.random() - 0.5) * 0.3;
+      p.vy += (Math.random() - 0.5) * 0.3;
       if(p.x > canvas.width) p.x = 0;
       if(p.x < 0) p.x = canvas.width;
       if(p.y > canvas.height) p.y = 0;

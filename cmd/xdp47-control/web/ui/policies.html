@@ -177,7 +177,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const maxDistance = 120;
   // Adjust physics constants: strong repulsion and moderate friction for visible escape
   const repelForce = 5.0;
-  const friction = 0.96;
+  const friction = 0.93;
   let mouseX = null;
   let mouseY = null;
   function resize(){
@@ -215,8 +215,8 @@ document.addEventListener('DOMContentLoaded', function() {
       p.vx *= friction;
       p.vy *= friction;
       // Add a small random drift so the particles keep moving even at low speeds
-      p.vx += (Math.random() - 0.5) * 0.1;
-      p.vy += (Math.random() - 0.5) * 0.1;
+      p.vx += (Math.random() - 0.5) * 0.3;
+      p.vy += (Math.random() - 0.5) * 0.3;
       if(p.x > canvas.width) p.x = 0;
       if(p.x < 0) p.x = canvas.width;
       if(p.y > canvas.height) p.y = 0;
