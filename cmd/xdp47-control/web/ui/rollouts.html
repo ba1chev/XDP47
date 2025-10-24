@@ -14,7 +14,8 @@
   .sub{color:var(--muted);margin:0 0 16px}
   .wrap{max-width:1100px;margin:0 auto}
   .card{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--panel)}
-  .row{display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px;margin:8px 0}
+  /* rows now have 5 columns to accommodate policy selection */
+  .row{display:grid;grid-template-columns:repeat(5,minmax(160px,1fr));gap:10px;margin:8px 0}
   .row.full{grid-template-columns:1fr}
   input,select,textarea{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0b1428;color:var(--text)}
   textarea{min-height:86px}
@@ -50,9 +51,10 @@
     <input id="tok" placeholder="Bearer token" style="flex:1" class="nowrap">
     <button class="ghost" onclick="saveTok()">Save token</button>
 
-    <!-- right: navigation (NEW) -->
+    <!-- right: navigation -->
     <span class="spacer"></span>
     <a class="btn secondary" href="/ui/devices">Devices</a>
+    <a class="btn secondary" href="/ui/policies">Policies</a>
     <a class="btn" href="/ui/system">System</a>
   </div>
 
@@ -68,6 +70,10 @@
         <option value="prod">prod</option>
       </select>
       <input id="waves" type="number" min="1" step="1" value="2" placeholder="waves" title="Number of waves (≥1)">
+      <!-- Deployment policy dropdown will be populated dynamically -->
+      <select id="policy_id" title="Deployment policy">
+        <option value="">(no policy)</option>
+      </select>
     </div>
     <div class="row full">
       <textarea id="selector" placeholder="selector (key=value, one per line or comma-separated)
@@ -120,6 +126,27 @@ store=sofia-01"></textarea>
     const c = localStorage.getItem('xdp47_channel'); if(c) document.getElementById('channel').value = c;
   })();
 
+  // Load policies for the selected tenant and populate the policy dropdown
+  async function loadPolicies(){
+    const tenant = document.getElementById('tenant').value.trim();
+    const sel = document.getElementById('policy_id');
+    sel.innerHTML = '<option value="">(no policy)</option>';
+    if(!tenant){ return; }
+    try{
+      const res = await fetch('/api/policies?tenant=' + encodeURIComponent(tenant));
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      const arr = await res.json();
+      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.rows) ? arr.rows : []);
+      list.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name + ' (' + p.id + ')';
+        sel.appendChild(opt);
+      });
+    }catch(e){ console.error('loadPolicies:', e); }
+  }
+
+
   function parseSelector(s){
     const out = {};
     if(!s) return out;
@@ -141,12 +168,15 @@ store=sofia-01"></textarea>
     const channel = document.getElementById('channel').value.trim();
     const waves = Math.max(1, parseInt(document.getElementById('waves').value || "1", 10));
     const selector = parseSelector(document.getElementById('selector').value);
+    const policy_id = document.getElementById('policy_id').value.trim();
     if(!tenant){ toast('tenant is required'); return; }
 
     localStorage.setItem('xdp47_tenant', tenant);
     localStorage.setItem('xdp47_channel', channel);
 
-    const body = JSON.stringify({ tenant, artifact, channel, selector, waves });
+    const payload = { tenant, artifact, channel, selector, waves };
+    if(policy_id){ payload.policy_id = policy_id; }
+    const body = JSON.stringify(payload);
 
     try{
       $btn.disabled = true; $btn.textContent = 'Creating…';
@@ -190,6 +220,22 @@ store=sofia-01"></textarea>
     }
   }
 
+  // Abort a running rollout by calling the abort endpoint. Shows a toast on
+  // success or error. The button text is temporarily changed during the
+  // request. After aborting, reloads the rollout list.
+  async function httpAbort(id, btn){
+    try{
+      btn.disabled = true; btn.textContent = 'Aborting…';
+      const res = await fetch('/api/rollouts/'+id+':abort', { method:'POST', headers: authHeaders() });
+      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
+      toast('Rollout '+id+' aborted');
+      load();
+    }catch(e){ toast('Error: '+e.message); }
+    finally{
+      btn.disabled = false; btn.textContent = 'Abort';
+    }
+  }
+
   function details(id){
     fetch('/api/rollouts/'+id+'/runs')
       .then(res=>res.json())
@@ -230,8 +276,9 @@ store=sofia-01"></textarea>
       '<td class="nowrap">'+
         '<button onclick="httpStart(\''+id+'\', this)">Start</button> '+
         '<button class="ghost" onclick="httpRetry(\''+id+'\', this)">Retry</button> '+
-        '<button class="ghost" onclick="details(\''+id+'\')">Details</button>'+
-      '</td>'+
+        '<button class="ghost" onclick="httpAbort(\''+id+'\', this)">Abort</button> '+
+        '<button class="ghost" onclick="details(\''+id+'\')">Details</button>'+ 
+      '</td>'+ 
     '</tr>';
   }
 
@@ -252,9 +299,18 @@ store=sofia-01"></textarea>
 
   document.addEventListener('DOMContentLoaded', () => {
     const t = getTok(); if(t) document.getElementById('tok').value = t;
+    // populate policy dropdown for the initial tenant value
+    loadPolicies();
+    // fetch list of rollouts
+    load();
+    // periodic refresh
+    setInterval(load, 5000);
   });
 
-  load(); setInterval(load, 5000);
+  // Reload policies whenever the tenant input changes
+  document.getElementById('tenant').addEventListener('input', () => {
+    loadPolicies();
+  });
 </script>
 </body>
 </html>
