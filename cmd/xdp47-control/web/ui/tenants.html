@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XDP47 • Tenants & API Tokens</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#0f172a; --line:#334155; --line2:#2a2f3a;
+    --muted:#9aa0a6; --text:#e6e6e6; --brand:#1f6feb;
+  }
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif;margin:24px;background:var(--bg);color:var(--text)}
+  h1{margin:0 0 6px}
+  .sub{color:var(--muted);margin:0 0 16px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--panel)}
+  .row{display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px;margin:8px 0}
+  .row.full{grid-template-columns:1fr}
+  input,select,textarea{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0b1428;color:var(--text)}
+  textarea{min-height:86px}
+  label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  button{background:var(--brand);color:#fff;border:0;border-radius:10px;padding:10px 12px;cursor:pointer;box-shadow:0 6px 14px rgba(31,111,235,.24)}
+  button.ghost{background:transparent;border:1px solid var(--line);color:#cbd5e1}
+  button[disabled]{opacity:.6;cursor:not-allowed}
+  table{width:100%;border-collapse:separate;border-spacing:0;margin-top:12px}
+  thead th{position:sticky;top:0;background:#0f172a;border-bottom:1px solid var(--line2);padding:10px;text-align:left;font-size:14px}
+  tbody td{border-bottom:1px solid var(--line2);padding:10px;font-size:14px}
+  tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}
+  tbody tr:hover{background:rgba(124,156,255,.06)}
+  .toast{position:fixed;right:16px;bottom:16px;background:#111827;color:#e5e7eb;padding:10px 14px;border-radius:10px;box-shadow:0 10px 25px rgba(0,0,0,.3);opacity:0;transform:translateY(10px);transition:.2s}
+  .toast.show{opacity:1;transform:translateY(0)}
+  .topbar{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+  .btn{background:#1f6feb;color:#fff;border:0;border-radius:10px;padding:8px 12px;text-decoration:none;display:inline-block}
+  .btn:hover{filter:brightness(1.1)}
+  .btn.secondary{background:#334155;color:#e6e6e6}
+  .spacer{flex:1}
+  .nowrap{white-space:nowrap}
+  /* a pill for scopes */
+  .pill{display:inline-block;background:#2a2f3a;color:#cbd5e1;border:1px solid var(--line);padding:2px 8px;border-radius:999px;font-size:12px;margin-right:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Tenants & API Tokens</h1>
+  <p class="sub">Manage tenants and API tokens used for authentication</p>
+
+  <div class="topbar">
+    <input id="tok" placeholder="Bearer token" style="flex:1" class="nowrap">
+    <button class="ghost" onclick="saveTok()">Save token</button>
+    <span class="spacer"></span>
+    <a class="btn secondary" href="/ui/devices">Devices</a>
+    <a class="btn secondary" href="/ui/rollouts">Rollouts</a>
+    <a class="btn secondary" href="/ui/policies">Policies</a>
+    <a class="btn" href="/ui/system">System</a>
+  </div>
+
+  <!-- Create tenant -->
+  <div class="card">
+    <b style="display:block;margin-bottom:6px">Create tenant</b>
+    <div class="row full">
+      <input id="tenantName" placeholder="name" title="Tenant name (required)">
+    </div>
+    <div class="actions">
+      <button id="btnCreateTenant" onclick="createTenant()">Create</button>
+      <button class="ghost" onclick="loadTenants(); loadTenantOptions(); loadTokens()">Refresh</button>
+    </div>
+  </div>
+
+  <!-- Tenant list -->
+  <div class="card" style="margin-top:14px">
+    <b style="display:block;margin-bottom:6px">Tenants</b>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Name</th><th>Created</th></tr>
+      </thead>
+      <tbody id="tenantsBody"><tr><td colspan="3" style="color:#9aa0a6">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <!-- Create token -->
+  <div class="card" style="margin-top:14px">
+    <b style="display:block;margin-bottom:6px">Create API token</b>
+    <div class="row">
+      <select id="tokenTenant" title="Tenant (required)">
+        <option value="">(select tenant)</option>
+      </select>
+      <input id="tokenName" placeholder="token name" title="Token name (required)">
+      <input id="tokenScopes" placeholder="scopes (comma or space separated)" title="Scopes, e.g. devices:read,rollouts:write">
+      <div></div>
+    </div>
+    <div class="actions">
+      <button id="btnCreateToken" onclick="createToken()">Create</button>
+      <button class="ghost" onclick="loadTokens()">Refresh</button>
+    </div>
+  </div>
+
+  <!-- Token list -->
+  <div class="card" style="margin-top:14px">
+    <b style="display:block;margin-bottom:6px">API tokens</b>
+    <!-- filter row: select tenant -->
+    <div class="row full">
+      <label style="gap:4px;align-items:center">
+        Filter by tenant:
+        <select id="filterTenant" onchange="loadTokens()">
+          <option value="">(all)</option>
+        </select>
+      </label>
+    </div>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Tenant</th><th>Name</th><th>Scopes</th><th>Created</th></tr>
+      </thead>
+      <tbody id="tokensBody"><tr><td colspan="5" style="color:#9aa0a6">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div id="toast" class="toast"></div>
+</div>
+
+<script>
+  var $toast = document.getElementById('toast');
+  function toast(msg){
+    $toast.textContent = msg;
+    $toast.classList.add('show');
+    setTimeout(()=>{$toast.classList.remove('show');}, 1800);
+  }
+  function getTok(){ return localStorage.getItem('xdp47_token') || ''; }
+  function authHeaders(){
+    const t = getTok();
+    return t ? { 'Authorization': 'Bearer '+t, 'Content-Type': 'application/json' }
+             : { 'Content-Type': 'application/json' };
+  }
+  function saveTok(){
+    const v = document.getElementById('tok').value.trim();
+    if(v){ localStorage.setItem('xdp47_token', v); toast('Token saved'); }
+    else { localStorage.removeItem('xdp47_token'); toast('Token cleared'); }
+  }
+
+  async function createTenant(){
+    const name = document.getElementById('tenantName').value.trim();
+    if(!name){ toast('name required'); return; }
+    const id = 'tenant-' + Date.now();
+    const body = JSON.stringify({ id, name });
+    const btn = document.getElementById('btnCreateTenant');
+    try{
+      btn.disabled = true; btn.textContent = 'Creating…';
+      const res = await fetch('/api/tenants', { method:'POST', headers: authHeaders(), body });
+      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
+      toast('Tenant created');
+      document.getElementById('tenantName').value = '';
+      await loadTenants();
+      await loadTenantOptions();
+      await loadTokens();
+    }catch(e){ toast('Error: '+e.message); }
+    finally{ btn.disabled = false; btn.textContent = 'Create'; }
+  }
+
+  async function createToken(){
+    const tenant = document.getElementById('tokenTenant').value.trim();
+    const name = document.getElementById('tokenName').value.trim();
+    const scopesStr = document.getElementById('tokenScopes').value.trim();
+    const scopes = scopesStr ? scopesStr.split(/[,\s]+/).filter(Boolean) : [];
+    if(!tenant || !name){ toast('tenant and name are required'); return; }
+    const id = 'tok-' + Date.now();
+    const body = JSON.stringify({ id, tenant, name, scopes });
+    const btn = document.getElementById('btnCreateToken');
+    try{
+      btn.disabled = true; btn.textContent = 'Creating…';
+      const res = await fetch('/api/tokens', { method:'POST', headers: authHeaders(), body });
+      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
+      toast('Token created');
+      document.getElementById('tokenName').value = '';
+      document.getElementById('tokenScopes').value = '';
+      await loadTokens();
+    }catch(e){ toast('Error: '+e.message); }
+    finally{ btn.disabled = false; btn.textContent = 'Create'; }
+  }
+
+  async function loadTenants(){
+    const tbody = document.getElementById('tenantsBody');
+    tbody.innerHTML = '<tr><td colspan="3" style="color:#9aa0a6">Loading…</td></tr>';
+    try{
+      const res = await fetch('/api/tenants');
+      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
+      const arr = await res.json();
+      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.rows) ? arr.rows : []);
+      tbody.innerHTML = list.map(t => (
+        '<tr>'+ 
+        '<td>'+t.id+'</td>'+
+        '<td>'+t.name+'</td>'+
+        '<td>'+new Date(t.created_at).toLocaleString()+'</td>'+
+        '</tr>'
+      )).join('') || '<tr><td colspan="3" style="color:#9aa0a6">No tenants</td></tr>';
+    }catch(e){ tbody.innerHTML = '<tr><td colspan="3" style="color:#f08c7e">Error: '+e.message+'</td></tr>'; }
+  }
+
+  async function loadTenantOptions(){
+    const sel = document.getElementById('tokenTenant');
+    const filterSel = document.getElementById('filterTenant');
+    try{
+      const res = await fetch('/api/tenants');
+      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
+      const arr = await res.json();
+      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.rows) ? arr.rows : []);
+      const opts = ['<option value="">(select tenant)</option>'];
+      const filterOpts = ['<option value="">(all)</option>'];
+      list.forEach(t => {
+        opts.push('<option value="'+t.id+'">'+t.id+'</option>');
+        filterOpts.push('<option value="'+t.id+'">'+t.id+'</option>');
+      });
+      sel.innerHTML = opts.join('');
+      filterSel.innerHTML = filterOpts.join('');
+    }catch(e){ console.error(e); }
+  }
+
+  async function loadTokens(){
+    const tbody = document.getElementById('tokensBody');
+    tbody.innerHTML = '<tr><td colspan="5" style="color:#9aa0a6">Loading…</td></tr>';
+    let url = '/api/tokens';
+    const filter = document.getElementById('filterTenant').value.trim();
+    if(filter) url += '?tenant=' + encodeURIComponent(filter);
+    try{
+      const res = await fetch(url);
+      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
+      const arr = await res.json();
+      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.rows) ? arr.rows : []);
+      tbody.innerHTML = list.map(tok => (
+        '<tr>'+
+        '<td>'+tok.id+'</td>'+
+        '<td>'+tok.tenant+'</td>'+
+        '<td>'+tok.name+'</td>'+
+        '<td>'+((tok.scopes||[]).map(s=>'<span class="pill">'+s+'</span>').join('') || '')+'</td>'+
+        '<td>'+new Date(tok.created_at).toLocaleString()+'</td>'+
+        '</tr>'
+      )).join('') || '<tr><td colspan="5" style="color:#9aa0a6">No tokens</td></tr>';
+    }catch(e){ tbody.innerHTML = '<tr><td colspan="5" style="color:#f08c7e">Error: '+e.message+'</td></tr>'; }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const t = getTok(); if(t) document.getElementById('tok').value = t;
+    loadTenants();
+    loadTenantOptions();
+    loadTokens();
+  });
+</script>
+</body>
+</html>

@@ -102,11 +102,13 @@ func main() {
     r.With(mustAuth).Post("/api/tenants", createTenant)
     r.Get("/api/tokens", listTokens)
     r.With(mustAuth).Post("/api/tokens", createToken)
-	r.Get("/ui/devices", uiDevices)
-	r.Get("/ui/rollouts", uiRollouts)
-	r.Get("/ui/system", uiSystem)
-	// serve policies UI page
-	r.Get("/ui/policies", uiPolicies)
+    r.Get("/ui/devices", uiDevices)
+    r.Get("/ui/rollouts", uiRollouts)
+    r.Get("/ui/system", uiSystem)
+    // serve policies UI page
+    r.Get("/ui/policies", uiPolicies)
+    // serve tenants UI page
+    r.Get("/ui/tenants", uiTenants)
 
 	log.Printf("xdp47-control listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, r))
