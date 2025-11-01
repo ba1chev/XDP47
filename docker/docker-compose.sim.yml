@@ -42,6 +42,6 @@ services:
       SIM_TRACKS: "canary prod"
       SIM_TENANTS: "alpha beta"
     volumes:
-      - ./agent_bootstrap.sh:/bootstrap.sh:ro
+      - ../scripts/agent_bootstrap.sh:/bootstrap.sh:ro
     entrypoint: ["/bin/sh","-c","tr -d '\r' < /bootstrap.sh > /tmp/ab.sh && chmod +x /tmp/ab.sh && exec /bin/sh /tmp/ab.sh"]
     restart: unless-stopped
