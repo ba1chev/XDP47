@@ -12,7 +12,15 @@ Start everything (control + two demo agents):
 
 ```powershell
 docker compose -f docker/docker-compose.dev.yml up -d
+docker compose -f docker/docker-compose.sim.yml up -d
+docker compose -f docker/docker-compose.sim.yml up -d --scale agent=5
 ```
+
+for tests!!
+
+BASE_URL=http://localhost:8080
+TOKEN=devtoken123
+TENANT=alpha
 
 Start only the control plane:
 

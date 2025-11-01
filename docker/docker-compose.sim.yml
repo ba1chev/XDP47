@@ -1,0 +1,47 @@
+version: "3.9"
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: xdp47
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d xdp47"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  control:
+    image: docker-control:latest          
+    depends_on: [db]
+    environment:
+      XDP47_DB_URL: postgres://postgres:postgres@db:5432/xdp47?sslmode=disable
+      XDP47_LISTEN_ADDR: ":8080"
+      XDP47_AGENT_TOKEN: "devtoken123"
+      XDP47_SCHED_INTERVAL: "8s"
+      XDP47_SCHED_GRACE: "60s"
+      XDP47_SCHED_REQUIRE_OK: "true"
+      XDP47_SCHED_SKIP_OFFLINE: "true"
+    ports: ["8080:8080"]
+
+  agent:
+    image: docker-agent1:latest
+    depends_on:
+      - control
+    environment:
+      XDP47_CONTROL_URL: "http://control:8080"
+      XDP47_AGENT_TOKEN: "devtoken123"
+      XDP47_TENANT: "alpha"
+      XDP47_SIM_JITTER_MS: "500"
+      XDP47_SIM_OFFLINE_PCT: "0.05"
+      XDP47_SIM_BADHEALTH_PCT: "0.07"
+      SIM_STORES: "sofia-01 sofia-02 plovdiv-01 varna-01 burgas-01"
+      SIM_ROLES: "kiosk pos display"
+      SIM_TRACKS: "canary prod"
+      SIM_TENANTS: "alpha beta"
+    volumes:
+      - ./agent_bootstrap.sh:/bootstrap.sh:ro
+    entrypoint: ["/bin/sh","-c","tr -d '\r' < /bootstrap.sh > /tmp/ab.sh && chmod +x /tmp/ab.sh && exec /bin/sh /tmp/ab.sh"]
+    restart: unless-stopped

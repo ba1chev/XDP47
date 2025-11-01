@@ -35,7 +35,7 @@
   .btn:hover{filter:brightness(1.1)}
   .btn.secondary{background:#334155;color:#e6e6e6}
   .spacer{flex:1}
-  /* particle canvas */
+  
   #particle-canvas{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:0}
 </style>
 </head>
@@ -52,14 +52,13 @@
     <a class="btn secondary" href="/ui/devices">Devices</a>
     <a class="btn secondary" href="/ui/rollouts">Rollouts</a>
     <a class="btn secondary" href="/ui/tenants">Tenants</a>
-    <!-- Do not render a link to the current page (Policies) to avoid duplicate buttons -->
     <a class="btn" href="/ui/system">System</a>
   </div>
 
   <div class="card">
     <b style="display:block;margin-bottom:6px">Create policy</b>
     <div class="row">
-      <input id="tenant" placeholder="tenant" value="demo-tenant" title="Tenant (required)">
+      <input id="tenant" placeholder="tenant" value="alpha" title="Tenant (required)">
       <input id="name" placeholder="name" title="Policy name (required)">
       <input id="grace" type="number" min="0" step="1" value="90" placeholder="grace_seconds" title="Grace seconds">
       <input id="minRatio" type="number" min="0" max="1" step="0.01" value="0.8" placeholder="min_success_ratio" title="Min success ratio">
@@ -122,7 +121,7 @@
     const skipOffline = document.getElementById('skipOffline').checked;
     const abortZero = document.getElementById('abortZero').checked;
     if(!tenant || !name){ toast('tenant and name are required'); return; }
-    // derive id based on timestamp
+    
     const id = 'pol-' + Date.now();
     const body = JSON.stringify({ id, tenant, name, require_ok: requireOk, skip_offline: skipOffline, grace_seconds: grace, min_success_ratio: minRatio, max_failures_per_wave: maxFail, abort_on_zero_eligible: abortZero });
     const $btn = document.getElementById('btnCreate');
@@ -173,13 +172,13 @@ document.addEventListener('DOMContentLoaded', function() {
   const canvas = document.getElementById('particle-canvas');
   const ctx = canvas.getContext('2d');
   const particles = [];
-  // Reduce the number of particles to lighten the display
+  
   const numParticles = 120;
   const maxDistance = 120;
-  // Adjust physics constants: strong repulsion and moderate friction for visible escape
+  
   const repelForce = 5.0;
   const friction = 0.88;
-  // Separation settings: increase distance and force to avoid clustering
+  
   const separationDistance = 100;
   const separationForce = 0.4;
   let mouseX = null;
@@ -194,14 +193,14 @@ document.addEventListener('DOMContentLoaded', function() {
     particles.push({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
-      // Give particles a wider initial velocity range for a more energetic feel
+      
       vx: (Math.random() - 0.5) * 2.0,
       vy: (Math.random() - 0.5) * 2.0,
-      // Further reduce particle size for a lighter visual effect
+      
       size: 0.5 + Math.random() * 0.5
     });
   }
-  // Listen for mouse movements on the window because the canvas has pointer-events:none
+  
   window.addEventListener('mousemove', e => {
     const rect = canvas.getBoundingClientRect();
     mouseX = e.clientX - rect.left;
@@ -210,7 +209,7 @@ document.addEventListener('DOMContentLoaded', function() {
   window.addEventListener('mouseout', () => { mouseX = null; mouseY = null; });
   function update(){
     ctx.clearRect(0,0,canvas.width,canvas.height);
-    // Separation repulsion: push particles away from each other if they're too close
+    
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       for (let j = 0; j < particles.length; j++) {
@@ -232,9 +231,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const dy = p.y - mouseY;
         const dist = Math.sqrt(dx*dx + dy*dy);
         if(dist < maxDistance && dist > 0){
-        // Compute repulsion force based on proximity: the closer a particle is
-        // to the cursor, the stronger the repulsion. Normalize the direction vector
-        // to avoid unnatural acceleration for large dx/dy. Cap the force to be non-negative.
+
         const force = Math.max(0, (maxDistance - dist) / maxDistance) * repelForce;
           p.vx += (dx / dist) * force;
           p.vy += (dy / dist) * force;
@@ -244,7 +241,7 @@ document.addEventListener('DOMContentLoaded', function() {
       p.y += p.vy;
       p.vx *= friction;
       p.vy *= friction;
-      // Add a random drift so the particles keep moving even at low speeds
+      
       p.vx += (Math.random() - 0.5) * 0.5;
       p.vy += (Math.random() - 0.5) * 0.5;
       if(p.x > canvas.width) p.x = 0;

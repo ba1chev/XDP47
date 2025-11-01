@@ -200,17 +200,14 @@ document.addEventListener('DOMContentLoaded', function() {
     particles.push({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
-      // Give each particle a wider initial velocity range for more lively motion
-      // Give particles a wider initial velocity range for a more energetic feel
+
       vx: (Math.random() - 0.5) * 2.0,
       vy: (Math.random() - 0.5) * 2.0,
-      // Further reduce particle size for a lighter visual effect
+
       size: 0.5 + Math.random() * 0.5
     });
   }
-  // Attach mousemove to the window rather than the canvas. The canvas has
-  // pointer-events:none so events won't fire on it. We use the bounding
-  // rect of the canvas to compute relative coordinates.
+
   window.addEventListener('mousemove', e => {
     const rect = canvas.getBoundingClientRect();
     mouseX = e.clientX - rect.left;
@@ -219,7 +216,7 @@ document.addEventListener('DOMContentLoaded', function() {
   window.addEventListener('mouseout', () => { mouseX = null; mouseY = null; });
   function update(){
     ctx.clearRect(0,0,canvas.width,canvas.height);
-    // Separation repulsion: push particles away from each other if they're too close
+    
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       for (let j = 0; j < particles.length; j++) {
@@ -241,10 +238,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const dy = p.y - mouseY;
         const dist = Math.sqrt(dx*dx + dy*dy);
         if(dist < maxDistance && dist > 0){
-        // Compute a force proportional to how close the particle is. The closer
-        // the particle to the cursor, the stronger the repulsion. Use the
-        // normalized vector components to ensure movement in the correct
-        // direction regardless of distance magnitude. Ensure the force is non-negative.
+
         const force = Math.max(0, (maxDistance - dist) / maxDistance) * repelForce;
           p.vx += (dx / dist) * force;
           p.vy += (dy / dist) * force;
@@ -254,7 +248,7 @@ document.addEventListener('DOMContentLoaded', function() {
       p.y += p.vy;
       p.vx *= friction;
       p.vy *= friction;
-      // Add a random drift so the particles never fully stop moving
+
       p.vx += (Math.random() - 0.5) * 0.5;
       p.vy += (Math.random() - 0.5) * 0.5;
       if(p.x > canvas.width) p.x = 0;
