@@ -241,30 +241,46 @@ store=sofia-01"></textarea>
   }
 
   function details(id){
-    fetch('/api/rollouts/'+id+'/runs')
-      .then(res=>res.json())
-      .then(arr=>{
-        var rows = arr.map(r =>
-          '<tr><td style="width:80px">'+r.wave_index+'</td><td style="width:120px">'+r.status+'</td><td>'+new Date(r.started_at).toLocaleString()+'</td><td>'+(r.finished_at?new Date(r.finished_at).toLocaleString():'')+'</td></tr>'
-        ).join('');
-        var modal =
-          '<div id="dlg" style="position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;" onclick="if(event.target.id===\'dlg\')this.remove()">'+
-          '  <div style="background:#0f172a;border:1px solid #334155;border-radius:12px;padding:16px;min-width:520px;max-width:80%;max-height:80%;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)">'+
-          '    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'+
-          '      <b>Rollout '+id+' — Waves</b>'+
-          '      <button class="ghost" onclick="document.getElementById(\'dlg\').remove()">Close</button>'+
-          '    </div>'+
-          '    <table style="width:100%;border-collapse:separate;border-spacing:0">'+
-          '      <thead><tr><th style="text-align:left">Wave</th><th>Status</th><th>Started</th><th>Finished</th></tr></thead>'+
-          '      <tbody>'+(rows || '<tr><td colspan="4" style="color:#9aa0a6">No runs yet</td></tr>')+'</tbody>'+
-          '    </table>'+
-          '  </div>'+
-          '</div>';
-        document.body.insertAdjacentHTML('beforeend', modal);
-        document.addEventListener('keydown', escOnce);
-        function escOnce(e){ if(e.key==='Escape'){ const m=document.getElementById('dlg'); if(m) m.remove(); document.removeEventListener('keydown', escOnce);} }
-      }).catch(e=>toast('Error: '+e.message));
-  }
+  fetch('/api/rollouts/'+id+'/runs')
+    .then(res => res.json())
+    .then(arr => {
+      const rows = arr.map(r =>
+        `<tr><td style="width:80px">${r.wave_index}</td><td style="width:120px">${r.status}</td><td>${new Date(r.started_at).toLocaleString()}</td><td>${r.finished_at?new Date(r.finished_at).toLocaleString():''}</td></tr>`
+      ).join('');
+
+      const modal = `
+        <div id="dlg" role="dialog" aria-modal="true"
+             style="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;"
+             onclick="if(event.target.id==='dlg') closeDlg()">
+          <div style="background:#0f172a;border:1px solid #334155;border-radius:12px;padding:16px;min-width:520px;max-width:80%;max-height:80%;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <b>Rollout ${id} — Waves</b>
+              <button class="ghost" onclick="closeDlg()">Close</button>
+            </div>
+            <table style="width:100%;border-collapse:separate;border-spacing:0">
+              <thead><tr><th style="text-align:left">Wave</th><th>Status</th><th>Started</th><th>Finished</th></tr></thead>
+              <tbody>${rows || '<tr><td colspan="4" style="color:#9aa0a6">No runs yet</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>`;
+      document.body.insertAdjacentHTML('beforeend', modal);
+
+      document.body.style.overflow = 'hidden';
+
+      function onEsc(e){ if(e.key==='Escape') closeDlg(); }
+      document.addEventListener('keydown', onEsc);
+
+      window.closeDlg = function(){
+        const m = document.getElementById('dlg');
+        if(m) m.remove();
+        document.removeEventListener('keydown', onEsc);
+        document.body.style.overflow = '';
+        delete window.closeDlg;
+      };
+    })
+    .catch(e => toast('Error: ' + e.message));
+}
+
 
   function pill(s){ return '<span class="pill">'+(s||'draft')+'</span>'; }
   function row(x){
