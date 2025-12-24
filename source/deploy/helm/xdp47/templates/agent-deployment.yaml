@@ -1,0 +1,41 @@
+{{- if .Values.agent.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "xdp47.fullname" . }}-agent
+  labels: {{- include "xdp47.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.agent.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ include "xdp47.name" . }}
+      component: agent
+  template:
+    metadata:
+      labels:
+        app: {{ include "xdp47.name" . }}
+        component: agent
+    spec:
+      containers:
+        - name: agent
+          image: {{ .Values.agent.image | quote }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: XDP47_CONTROL_URL
+              value: {{ .Values.agent.env.controlURL | quote }}
+            - name: XDP47_TENANT
+              value: {{ .Values.agent.env.tenant | quote }}
+            - name: XDP47_DEVICE_LABELS
+              value: {{ .Values.agent.env.deviceLabels | quote }}
+            - name: XDP47_AGENT_TOKEN
+              value: {{ .Values.agent.env.agentToken | quote }}
+            - name: XDP47_STATE_DIR
+              value: {{ .Values.agent.env.stateDir | quote }}
+          volumeMounts:
+            - name: state
+              mountPath: {{ .Values.agent.env.stateDir | quote }}
+          resources: {{- toYaml .Values.agent.resources | nindent 12 }}
+      volumes:
+        - name: state
+          emptyDir: {}
+{{- end }}

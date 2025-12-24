@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "xdp47.fullname" . }}-control
+  labels: {{- include "xdp47.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.control.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ include "xdp47.name" . }}
+      component: control
+  template:
+    metadata:
+      labels:
+        app: {{ include "xdp47.name" . }}
+        component: control
+    spec:
+      containers:
+        - name: control
+          image: {{ .Values.control.image | quote }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: XDP47_LISTEN_ADDR
+              value: {{ .Values.control.env.listenAddr | quote }}
+            - name: XDP47_DB_URL
+              value: {{ .Values.control.env.dbURL | quote }}
+            - name: XDP47_AGENT_TOKEN
+              value: {{ .Values.control.env.agentToken | quote }}
+            - name: XDP47_SCHED_INTERVAL
+              value: {{ .Values.control.env.sched.interval | quote }}
+            - name: XDP47_SCHED_GRACE
+              value: {{ .Values.control.env.sched.grace | quote }}
+            - name: XDP47_SCHED_REQUIRE_OK
+              value: {{ .Values.control.env.sched.requireOK | quote }}
+            - name: XDP47_SCHED_SKIP_OFFLINE
+              value: {{ .Values.control.env.sched.skipOffline | quote }}
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources: {{- toYaml .Values.control.resources | nindent 12 }}

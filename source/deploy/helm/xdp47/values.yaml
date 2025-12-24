@@ -1,0 +1,37 @@
+control:
+  image: ghcr.io/your-org/xdp47-control:latest
+  replicaCount: 1
+  resources: {}
+  env:
+    listenAddr: ":8080"
+    dbURL: ""                # postgres://user:pass@host:5432/db?sslmode=disable
+    agentToken: ""           # dev token; prefer secrets
+    sched:
+      interval: "10s"
+      grace: "90s"
+      requireOK: "false"
+      skipOffline: "true"
+  service:
+    type: ClusterIP
+    port: 8080
+  ingress:
+    enabled: false
+    className: ""
+    hosts: []
+    tls: []
+
+agent:
+  enabled: true
+  image: ghcr.io/your-org/xdp47-agent:latest
+  replicaCount: 2
+  resources: {}
+  env:
+    controlURL: "http://xdp47-control:8080"
+    tenant: "demo-tenant"
+    deviceLabels: "store=demo,role=kiosk"
+    agentToken: ""
+    stateDir: "/var/lib/xdp47"
+
+postgres:
+  enabled: false
+  dsn: "" # use when postgres.enabled=false

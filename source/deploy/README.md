@@ -1,0 +1,65 @@
+# Deployment notes
+
+## GitHub Actions CI/CD (proposed)
+- Runs gofmt, golangci-lint, go test, gosec
+- Builds control/agent images, scans with Trivy, pushes to GHCR on main
+- Workflow location: `.github/workflows/ci.yml`
+- CD workflow (helm upgrade/install) with kubeconfig secret: `.github/workflows/cd.yml`
+- Jenkins alternative pipeline provided in `Jenkinsfile` (stages: lint/test, SAST, build, scan, push, deploy)
+
+## Helm chart
+- Chart path: `source/deploy/helm/xdp47`
+- Components: control Deployment/Service, optional agent Deployment, optional Ingress
+- Configure values (examples):
+  - `control.env.dbURL=postgres://user:pass@host:5432/db?sslmode=disable`
+  - `control.env.agentToken=...`
+  - `agent.env.controlURL=http://xdp47-control:8080`
+  - `agent.env.tenant=demo-tenant`
+  - `agent.env.deviceLabels=store=demo,role=kiosk`
+
+Install:
+```sh
+helm upgrade --install xdp47 source/deploy/helm/xdp47 \
+  --set control.image=ghcr.io/your-org/xdp47-control:TAG \
+  --set agent.image=ghcr.io/your-org/xdp47-agent:TAG \
+  --set control.env.dbURL=... \
+  --set control.env.agentToken=... \
+  --set agent.env.agentToken=...
+```
+
+## Minikube quickstart (local demo)
+If you want a local cluster without managed K8s:
+```sh
+minikube start --cpus=4 --memory=6g
+# build images inside minikube's Docker daemon
+eval $(minikube docker-env)
+docker build -f source/docker/control/Dockerfile -t xdp47-control:dev source
+docker build -f source/docker/agent/Dockerfile   -t xdp47-agent:dev source
+
+# helm install (in-memory mode: no DB URL; or point to external Postgres)
+helm upgrade --install xdp47 source/deploy/helm/xdp47 \
+  --set control.image=xdp47-control:dev \
+  --set agent.image=xdp47-agent:dev \
+  --set control.env.agentToken=devtoken123 \
+  --set agent.env.agentToken=devtoken123 \
+  --set agent.env.controlURL=http://xdp47-control:8080
+
+# access UI (no ingress)
+kubectl port-forward svc/xdp47-control 8080:8080
+```
+Notes:
+- If you need Postgres locally, deploy your own (e.g., bitnami/postgresql) and set `control.env.dbURL`.
+- Enable ingress with `minikube addons enable ingress` and set `control.ingress.enabled=true` if you prefer Ingress over port-forward.
+
+## Terraform (Kubernetes namespace)
+Path: `source/deploy/terraform`
+Creates a namespace for xdp47 (can extend with secrets/ingress later).
+Usage:
+```sh
+cd source/deploy/terraform
+terraform init
+terraform apply -var="namespace=xdp47" -var="kubeconfig=~/.kube/config"
+```
+
+## Database migrations
+Run control with `XDP47_DB_URL` set; it auto-migrates on startup. For stricter pipelines, add a Job that starts the binary with `MIGRATE_ONLY=true` (not implemented yet) or run `go test` with DB set in CI against a temp Postgres.
