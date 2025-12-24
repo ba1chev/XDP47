@@ -43,9 +43,15 @@ func sseMetrics(w http.ResponseWriter, r *http.Request) {
 				"event": randomEvent(),
 			}
 			b, _ := json.Marshal(payload)
-			w.Write([]byte("data: "))
-			w.Write(b)
-			w.Write([]byte("\n\n"))
+			if _, err := w.Write([]byte("data: ")); err != nil {
+				return
+			}
+			if _, err := w.Write(b); err != nil {
+				return
+			}
+			if _, err := w.Write([]byte("\n\n")); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}

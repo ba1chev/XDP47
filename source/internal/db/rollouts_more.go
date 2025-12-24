@@ -60,5 +60,3 @@ var ErrNotFound = errors.New("not found")
 type storeDisabledError struct{}
 
 func (*storeDisabledError) Error() string { return "store disabled" }
-
-func timePtr(t time.Time) *time.Time { return &t }

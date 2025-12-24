@@ -275,7 +275,8 @@ func apiSystem(w http.ResponseWriter, r *http.Request) {
 		}
 		rows := make([]row, 0, len(procs))
 
-		deadline, _ := context.WithTimeout(ctx, 500*time.Millisecond)
+		deadline, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
 		for _, p := range procs {
 			cpuP, _ := p.CPUPercentWithContext(deadline)
 			if cpuP <= 0 {
