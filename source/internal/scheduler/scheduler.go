@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"runtime"
+	"sync"
 	"time"
 
 	xdb "github.com/example/xdp47/internal/db"
@@ -31,6 +33,10 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
 	devs, err := store.FilterDevicesBySelector(ctx, rollout.Tenant, rollout.Selector)
 	if err != nil {
 		return err
+	}
+	devMap := make(map[string]xdb.Device, len(devs))
+	for _, d := range devs {
+		devMap[d.ID] = d
 	}
 	if len(devs) == 0 {
 		log.Printf("[sched] rollout %s: no matching devices", rollout.ID)
@@ -68,52 +74,72 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
 		failures := 0
 		eligible := 0
 
-		for _, id := range buckets[wi] {
-			// find device info from devs slice
-			var dv *xdb.Device
-			for i := range devs {
-				if devs[i].ID == id {
-					dv = &devs[i]
-					break
-				}
-			}
-			if dv == nil {
-				continue
-			}
-			offline := dv.LastSeen.IsZero() || time.Since(dv.LastSeen) > opt.HeartbeatGrace
-			badStatus := opt.RequireOK && dv.Status != "ok"
-
-			if offline {
-				if opt.SkipOffline {
-					// skipped devices are not counted as eligible when skip flag is set
-					log.Printf("[sched] rollout %s wave %d: device %s SKIPPED (offline)", rollout.ID, wi+1, id)
-					continue
-				}
-				// offline device counts as failure and eligible
-				failures++
-				eligible++
-				log.Printf("[sched] rollout %s wave %d: device %s FAILED (offline)", rollout.ID, wi+1, id)
-				continue
-			}
-			if badStatus {
-				failures++
-				eligible++
-				log.Printf("[sched] rollout %s wave %d: device %s FAILED (status=%s)", rollout.ID, wi+1, id, dv.Status)
-				continue
-			}
-
-			// attempt to apply deployment
-			if err := store.ApplyVersionChannel(ctx, dv.ID, rollout.Artifact, rollout.Channel); err != nil {
-				failures++
-				eligible++
-				log.Printf("[sched] rollout %s wave %d: device %s APPLY ERROR: %v", rollout.ID, wi+1, dv.ID, err)
-				continue
-			}
-			successes++
-			eligible++
-			log.Printf("[sched] rollout %s wave %d: device %s APPLY OK (version=%s, channel=%s)",
-				rollout.ID, wi+1, dv.ID, rollout.Artifact, rollout.Channel)
+		bucket := buckets[wi]
+		var mu sync.Mutex
+		workers := len(bucket)
+		if max := runtime.NumCPU() * 2; workers > max {
+			workers = max
 		}
+		if workers < 1 {
+			workers = 1
+		}
+		tasks := make(chan string)
+		wg := sync.WaitGroup{}
+		for i := 0; i < workers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for id := range tasks {
+					dv, ok := devMap[id]
+					if !ok {
+						continue
+					}
+					offline := dv.LastSeen.IsZero() || time.Since(dv.LastSeen) > opt.HeartbeatGrace
+					badStatus := opt.RequireOK && dv.Status != "ok"
+
+					if offline {
+						if opt.SkipOffline {
+							log.Printf("[sched] rollout %s wave %d: device %s SKIPPED (offline)", rollout.ID, wi+1, id)
+							continue
+						}
+						mu.Lock()
+						failures++
+						eligible++
+						mu.Unlock()
+						log.Printf("[sched] rollout %s wave %d: device %s FAILED (offline)", rollout.ID, wi+1, id)
+						continue
+					}
+					if badStatus {
+						mu.Lock()
+						failures++
+						eligible++
+						mu.Unlock()
+						log.Printf("[sched] rollout %s wave %d: device %s FAILED (status=%s)", rollout.ID, wi+1, id, dv.Status)
+						continue
+					}
+
+					if err := store.ApplyVersionChannel(ctx, dv.ID, rollout.Artifact, rollout.Channel); err != nil {
+						mu.Lock()
+						failures++
+						eligible++
+						mu.Unlock()
+						log.Printf("[sched] rollout %s wave %d: device %s APPLY ERROR: %v", rollout.ID, wi+1, dv.ID, err)
+						continue
+					}
+					mu.Lock()
+					successes++
+					eligible++
+					mu.Unlock()
+					log.Printf("[sched] rollout %s wave %d: device %s APPLY OK (version=%s, channel=%s)",
+						rollout.ID, wi+1, dv.ID, rollout.Artifact, rollout.Channel)
+				}
+			}()
+		}
+		for _, id := range bucket {
+			tasks <- id
+		}
+		close(tasks)
+		wg.Wait()
 
 		// If no eligible devices and AbortOnZeroEligible is set, abort rollout.
 		if eligible == 0 {

@@ -13,8 +13,8 @@
   body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif;margin:24px;background:var(--bg) url('/static/background.jpg') no-repeat center center fixed;background-size:cover;overflow-x:hidden;position:relative;color:var(--text)}
   h1{margin:0 0 6px}
   .sub{color:var(--muted);margin:0 0 16px}
-  .wrap{max-width:1180px;margin:0 auto;position:relative;z-index:1}
-  .card{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--panel);box-shadow:0 12px 32px rgba(0,0,0,.28)}
+  .wrap{max-width:1180px;width:calc(100% - 32px);margin:0 auto;position:relative;z-index:1}
+  .card{width:100%;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--panel);box-shadow:0 12px 32px rgba(0,0,0,.28);overflow:hidden}
   /* rows now have 5 columns to accommodate policy selection */
   .row{display:grid;grid-template-columns:repeat(5,minmax(160px,1fr));gap:10px;margin:8px 0}
   .row.full{grid-template-columns:1fr}
