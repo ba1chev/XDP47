@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
-    "sync"
 
 	xdb "github.com/example/xdp47/internal/db"
 	scheduler "github.com/example/xdp47/internal/scheduler"
@@ -57,17 +57,17 @@ func retryRollout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	newID := fmt.Sprintf("ro-%d", time.Now().UnixNano())
-    rec := xdb.Rollout{
-        ID:        newID,
-        Tenant:    old.Tenant,
-        Artifact:  old.Artifact,
-        Channel:   old.Channel,
-        Selector:  old.Selector,
-        Waves:     old.Waves,
-        Status:    "draft",
-        CreatedAt: time.Now().UTC(),
-        PolicyID:  old.PolicyID,
-    }
+	rec := xdb.Rollout{
+		ID:        newID,
+		Tenant:    old.Tenant,
+		Artifact:  old.Artifact,
+		Channel:   old.Channel,
+		Selector:  old.Selector,
+		Waves:     old.Waves,
+		Status:    "draft",
+		CreatedAt: time.Now().UTC(),
+		PolicyID:  old.PolicyID,
+	}
 
 	if err := store.CreateRollout(r.Context(), rec); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -129,19 +129,19 @@ func createRollout(w http.ResponseWriter, r *http.Request) {
 	if q.Selector == nil {
 		q.Selector = map[string]string{}
 	}
-    id := fmt.Sprintf("ro-%d", time.Now().UnixNano())
-    rec := xdb.Rollout{
-        ID:       id,
-        Tenant:   q.Tenant,
-        Artifact: q.Artifact,
-        Channel:  q.Channel,
-        Selector: q.Selector,
-        Waves:    q.Waves,
-        Status:   "draft",
-        CreatedAt: time.Now().UTC(),
-        // assign policy id from request
-        PolicyID: q.PolicyID,
-    }
+	id := fmt.Sprintf("ro-%d", time.Now().UnixNano())
+	rec := xdb.Rollout{
+		ID:        id,
+		Tenant:    q.Tenant,
+		Artifact:  q.Artifact,
+		Channel:   q.Channel,
+		Selector:  q.Selector,
+		Waves:     q.Waves,
+		Status:    "draft",
+		CreatedAt: time.Now().UTC(),
+		// assign policy id from request
+		PolicyID: q.PolicyID,
+	}
 	if store != nil && store.Enabled {
 		if err := store.CreateRollout(r.Context(), rec); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -215,36 +215,36 @@ func startRollout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-    // Launch scheduler in a separate goroutine with its own cancellable context.
-    // Store the cancel func so that an abort handler can cancel it.
-    ctx, cancel := context.WithCancel(context.Background())
-    // Replace any existing cancel for this rollout (e.g. if retried quickly)
-    rolloutCancels.Store(id, cancel)
-    go func() {
-        // prepare scheduler options with env defaults
-        opt := scheduler.Options{
-            WaveInterval:   parseDurationEnv("XDP47_SCHED_INTERVAL", 8*time.Second),
-            HeartbeatGrace: parseDurationEnv("XDP47_SCHED_GRACE", 2*time.Minute),
-            RequireOK:      parseBoolEnv("XDP47_SCHED_REQUIRE_OK", false),
-            SkipOffline:    parseBoolEnv("XDP47_SCHED_SKIP_OFFLINE", true),
-        }
-        // override with policy settings if present
-        if ro.PolicyID != "" && store != nil && store.Enabled {
-            if p, err := store.GetPolicy(context.Background(), ro.PolicyID); err == nil {
-                opt.RequireOK = p.RequireOK
-                opt.SkipOffline = p.SkipOffline
-                opt.HeartbeatGrace = time.Duration(p.GraceSeconds) * time.Second
-                opt.MinSuccessRatio = p.MinSuccessRatio
-                opt.MaxFailuresPerWave = p.MaxFailuresPerWave
-                opt.AbortOnZeroEligible = p.AbortOnZeroEligible
-            }
-        }
-        // run scheduler; when done remove cancel entry
-        _ = scheduler.StartRollout(ctx, store, ro, opt)
-        rolloutCancels.Delete(id)
-    }()
-    w.Header().Set("Content-Type", "application/json")
-    _ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "running"})
+	// Launch scheduler in a separate goroutine with its own cancellable context.
+	// Store the cancel func so that an abort handler can cancel it.
+	ctx, cancel := context.WithCancel(context.Background())
+	// Replace any existing cancel for this rollout (e.g. if retried quickly)
+	rolloutCancels.Store(id, cancel)
+	go func() {
+		// prepare scheduler options with env defaults
+		opt := scheduler.Options{
+			WaveInterval:   parseDurationEnv("XDP47_SCHED_INTERVAL", 8*time.Second),
+			HeartbeatGrace: parseDurationEnv("XDP47_SCHED_GRACE", 2*time.Minute),
+			RequireOK:      parseBoolEnv("XDP47_SCHED_REQUIRE_OK", false),
+			SkipOffline:    parseBoolEnv("XDP47_SCHED_SKIP_OFFLINE", true),
+		}
+		// override with policy settings if present
+		if ro.PolicyID != "" && store != nil && store.Enabled {
+			if p, err := store.GetPolicy(context.Background(), ro.PolicyID); err == nil {
+				opt.RequireOK = p.RequireOK
+				opt.SkipOffline = p.SkipOffline
+				opt.HeartbeatGrace = time.Duration(p.GraceSeconds) * time.Second
+				opt.MinSuccessRatio = p.MinSuccessRatio
+				opt.MaxFailuresPerWave = p.MaxFailuresPerWave
+				opt.AbortOnZeroEligible = p.AbortOnZeroEligible
+			}
+		}
+		// run scheduler; when done remove cancel entry
+		_ = scheduler.StartRollout(ctx, store, ro, opt)
+		rolloutCancels.Delete(id)
+	}()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "running"})
 }
 
 // abortRollout handles POST /api/rollouts/{id}:abort. It cancels the running
@@ -252,22 +252,22 @@ func startRollout(w http.ResponseWriter, r *http.Request) {
 // to "aborted" in the database. The handler requires the DB store to be
 // enabled. A JSON response with the rollout id and new status is returned.
 func abortRollout(w http.ResponseWriter, r *http.Request) {
-    if store == nil || !store.Enabled {
-        http.Error(w, "db store required for scheduler", http.StatusPreconditionFailed)
-        return
-    }
-    id := chi.URLParam(r, "id")
-    // Update rollout status to aborted
-    if err := store.UpdateRolloutStatus(r.Context(), id, "aborted"); err != nil {
-        http.Error(w, err.Error(), http.StatusInternalServerError)
-        return
-    }
-    // Cancel running scheduler if present
-    if v, ok := rolloutCancels.LoadAndDelete(id); ok {
-        if cancel, ok2 := v.(context.CancelFunc); ok2 {
-            cancel()
-        }
-    }
-    w.Header().Set("Content-Type", "application/json")
-    _ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "aborted"})
+	if store == nil || !store.Enabled {
+		http.Error(w, "db store required for scheduler", http.StatusPreconditionFailed)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	// Update rollout status to aborted
+	if err := store.UpdateRolloutStatus(r.Context(), id, "aborted"); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// Cancel running scheduler if present
+	if v, ok := rolloutCancels.LoadAndDelete(id); ok {
+		if cancel, ok2 := v.(context.CancelFunc); ok2 {
+			cancel()
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": "aborted"})
 }

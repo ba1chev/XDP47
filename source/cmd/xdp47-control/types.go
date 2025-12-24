@@ -20,10 +20,10 @@ type rolloutReq struct {
 	Selector map[string]string `json:"selector"`
 	Waves    int               `json:"waves"`
 
-    // PolicyID optionally references a deployment policy to use for this rollout.
-    // If empty or omitted, the scheduler will fall back to environment variables
-    // such as XDP47_SCHED_REQUIRE_OK. A missing policy is therefore not an error.
-    PolicyID string `json:"policy_id,omitempty"`
+	// PolicyID optionally references a deployment policy to use for this rollout.
+	// If empty or omitted, the scheduler will fall back to environment variables
+	// such as XDP47_SCHED_REQUIRE_OK. A missing policy is therefore not an error.
+	PolicyID string `json:"policy_id,omitempty"`
 }
 
 type jlog map[string]any
