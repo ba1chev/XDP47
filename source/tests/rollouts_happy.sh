@@ -4,7 +4,7 @@ set -eu
 
 # 1) derive a selector from first device in the tenant
 r=$(get_pub "/api/devices"); f="${r%:*}"; c="${r##*:}"; assert_code 200 "$c"
-sel_role=$(python - "$f" "$TENANT" <<'PY'
+sel_role=$("$PYTHON_BIN" - "$f" "$TENANT" <<'PY'
 import sys, json
 p, tenant = sys.argv[1], sys.argv[2]
 with open(p,'rb') as f: arr=json.load(f)
@@ -13,7 +13,7 @@ for d in arr:
     print(d.get("labels",{}).get("role","")); break
 PY
 )
-sel_store=$(python - "$f" "$TENANT" <<'PY'
+sel_store=$("$PYTHON_BIN" - "$f" "$TENANT" <<'PY'
 import sys, json
 p, tenant = sys.argv[1], sys.argv[2]
 with open(p,'rb') as f: arr=json.load(f)
@@ -81,7 +81,7 @@ while [ "$tries" -lt 20 ]; do
   fi
   # fallback: check status of this rollout id in /api/rollouts
   r=$(get_pub "/api/rollouts"); f="${r%:*}"; c="${r##*:}"; [ "$c" = "200" ] || die "rollouts list http $c"
-  st=$(python - "$f" "$RID" <<'PY'
+  st=$("$PYTHON_BIN" - "$f" "$RID" <<'PY'
 import sys, json
 p, rid = sys.argv[1], sys.argv[2]
 with open(p,'rb') as f: arr=json.load(f)

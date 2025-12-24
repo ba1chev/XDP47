@@ -6,6 +6,16 @@ BASE_URL="${BASE_URL:-http://localhost:8080}"
 TOKEN="${TOKEN:-devtoken123}"
 TENANT="${TENANT:-alpha}"
 CURL_BIN="${CURL_BIN:-curl}"
+PYTHON_BIN="${PYTHON_BIN:-python}"
+
+# Pick a working python interpreter (prefers $PYTHON_BIN, then python3).
+if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+  if command -v python3 >/dev/null 2>&1; then
+    PYTHON_BIN=python3
+  else
+    die "python or python3 required for JSON parsing"
+  fi
+fi
 
 die(){ printf "❌ %s\n" "$*" >&2; exit 1; }
 log(){ printf "▶ %s\n" "$*" >&2; }
@@ -46,7 +56,7 @@ assert_code(){ exp="$1"; got="$2"; [ "$got" = "$exp" ] || die "Expected HTTP $ex
 
 json_get(){
   key="$1"; file="$2"
-  python - "$key" "$file" <<'PY'
+  "$PYTHON_BIN" - "$key" "$file" <<'PY'
 import sys, json
 k=sys.argv[1]; p=sys.argv[2]
 with open(p,'rb') as f: data=json.load(f)
@@ -69,7 +79,7 @@ PY
 
 json_len(){
   file="$1"
-  python - "$file" <<'PY'
+  "$PYTHON_BIN" - "$file" <<'PY'
 import sys, json
 with open(sys.argv[1],'rb') as f: d=json.load(f)
 print(len(d) if isinstance(d,list) else 0)
