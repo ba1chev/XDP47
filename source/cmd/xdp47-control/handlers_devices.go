@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -136,6 +137,10 @@ func heartbeatHandler(w http.ResponseWriter, r *http.Request) {
 
 	if store != nil && store.Enabled {
 		if err := store.UpdateHeartbeat(r.Context(), id, status, q.TS); err != nil {
+			if errors.Is(err, xdb.ErrNotFound) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

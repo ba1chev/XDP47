@@ -1,164 +1,47 @@
-## One-time build (images)
+## Quick start (run from repo root so `.env` is loaded)
 
-```powershell
-docker compose -f docker/docker-compose.dev.yml build --no-cache
+### One-time build
+```sh
+docker compose -f source/docker/docker-compose.dev.yml build --no-cache
 ```
 
-> Bash/Zsh is the same; just replace backslashes if you copy paths.
-
-## Start (detached)
-
-Start everything (control + two demo agents):
-
-```powershell
-docker compose -f docker/docker-compose.dev.yml up -d
-docker compose -f docker/docker-compose.sim.yml up -d
-docker compose -f docker/docker-compose.sim.yml up -d --scale agent=5
-```
-> Run these from the repo root so `.env` is loaded automatically. If you run inside `source/`, add `--env-file ../.env`.
-
-for tests!!
-
-BASE_URL=http://localhost:8080
-TOKEN=devtoken123
-TENANT=alpha
-
-Start only the control plane:
-
-```powershell
-docker compose -f docker/docker-compose.dev.yml up -d control
+### Start stack (control + demo agents)
+```sh
+docker compose -f source/docker/docker-compose.dev.yml up -d
+docker compose -f source/docker/docker-compose.sim.yml up -d
+docker compose -f source/docker/docker-compose.sim.yml up -d --scale agent=5
 ```
 
-### Rebuild & start after code changes
-
-- Rebuild **control** and restart it:
-  ```powershell
-  docker compose -f docker/docker-compose.dev.yml up -d --build control
-  ```
-- Rebuild **all** services and restart:
-  ```powershell
-  docker compose -f docker/docker-compose.dev.yml up -d --build
-  ```
-
-## Stop / Down
-
-- Stop (containers stay created):
-  ```powershell
-  docker compose -f docker/docker-compose.dev.yml stop
-  ```
-- Down (remove containers & network; images remain):
-  ```powershell
-  docker compose -f docker/docker-compose.dev.yml down
-  ```
-
-## Logs & Status
-
-```powershell
-# status
-docker compose -f docker/docker-compose.dev.yml ps
-
-# follow control logs
-docker compose -f docker/docker-compose.dev.yml logs -f control
-
-# follow agents
-docker compose -f docker/docker-compose.dev.yml logs -f agent1
-docker compose -f docker/docker-compose.dev.yml logs -f agent2
+### Stop / down
+```sh
+docker compose -f source/docker/docker-compose.dev.yml stop
+docker compose -f source/docker/docker-compose.dev.yml down
+```
+If the network is “in use”, bring down all compose files together:
+```sh
+docker compose -f source/docker/docker-compose.dev.yml -f source/docker/docker-compose.sim.yml down
 ```
 
-## UI & API
-
-- Devices: <http://127.0.0.1:8080/ui/devices>  
-- Rollouts: <http://127.0.0.1:8080/ui/rollouts>  
-- Health: <http://127.0.0.1:8080/healthz>  
-
-### Useful API calls
-
-Create a rollout:
-
-```powershell
-curl -s -X POST "http://127.0.0.1:8080/api/rollouts" `
-  -H "Content-Type: application/json" `
-  -d '{"tenant":"demo-tenant","artifact":"app:v2.1.2","channel":"canary","selector":{"role":"kiosk"},"waves":2}'
+### Rebuild after code changes
+```sh
+# control only
+docker compose -f source/docker/docker-compose.dev.yml up -d --build control
+# everything
+docker compose -f source/docker/docker-compose.dev.yml up -d --build
 ```
 
-Start a rollout (two endpoints are supported; either works):
-
-```powershell
-curl -s -X POST "http://127.0.0.1:8080/api/rollouts/<ROLL_ID>:start"
-# or
-curl -s -X POST "http://127.0.0.1:8080/api/rollouts/<ROLL_ID>/start"
+### Logs / status
+```sh
+docker compose -f source/docker/docker-compose.dev.yml ps
+docker compose -f source/docker/docker-compose.dev.yml logs -f control
+docker compose -f source/docker/docker-compose.dev.yml logs -f agent1
+docker compose -f source/docker/docker-compose.dev.yml logs -f agent2
 ```
 
-List rollouts:
-
-```powershell
-curl -s "http://127.0.0.1:8080/api/rollouts"
-```
-
-Rollout runs (per-wave history):
-
-```powershell
-curl -s "http://127.0.0.1:8080/api/rollouts/<ROLL_ID>/runs"
-```
-
-Simulate bucket split across waves (read-only plan):
-
-```powershell
-curl -s -X POST "http://127.0.0.1:8080/api/rollouts/<ROLL_ID>:simulate?waves=3"
-```
-
-List devices:
-
-```powershell
-curl -s "http://127.0.0.1:8080/api/devices"
-```
-
-## Scheduler knobs (optional)
-
-You can tune rollout pacing via env vars in `docker/docker-compose.dev.yml` (service `control`):
-
-```yaml
-environment:
-  - XDP47_SCHED_INTERVAL=10s      # delay between waves
-  - XDP47_SCHED_GRACE=90s         # heartbeat grace window
-  - XDP47_SCHED_REQUIRE_OK=false  # require 'ok' health to advance
-  - XDP47_SCHED_SKIP_OFFLINE=true # skip devices without recent heartbeat
-```
-
-Apply changes:
-
-```powershell
-docker compose -f docker/docker-compose.dev.yml up -d --build control
-```
-
-## Typical workflows
-
-### Restart only control after UI/API change
-```powershell
-docker compose -f docker/docker-compose.dev.yml up -d --build control
-docker compose -f docker/docker-compose.dev.yml logs -f control
-```
-
-### Full clean rebuild
-```powershell
-docker compose -f docker/docker-compose.dev.yml down
-docker compose -f docker/docker-compose.dev.yml build --no-cache
-docker compose -f docker/docker-compose.dev.yml up -d
-```
-
-## Troubleshooting
-
-- **Port 8080 busy**  
-  Stop whatever uses 8080 or adjust `ports:` in the compose file.
-
-- **UI shows garbled dashes like `XDP47 — Devices`**  
-  Ensure source files are saved in **UTF-8**. Then rebuild control:
-  ```powershell
-  docker compose -f docker/docker-compose.dev.yml up -d --build control
-  ```
-
-- **Rollout shows `failed`**  
-  Increase `XDP47_SCHED_GRACE` or set `XDP47_SCHED_REQUIRE_OK=false`.  
+### URLs
+- Devices: http://127.0.0.1:8080/ui/devices
+- Rollouts: http://127.0.0.1:8080/ui/rollouts
+- Health: http://127.0.0.1:8080/healthz
   Check per-wave history:
   ```powershell
   curl -s "http://127.0.0.1:8080/api/rollouts/<ROLL_ID>/runs"
