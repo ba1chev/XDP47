@@ -15,6 +15,7 @@ docker compose -f docker/docker-compose.dev.yml up -d
 docker compose -f docker/docker-compose.sim.yml up -d
 docker compose -f docker/docker-compose.sim.yml up -d --scale agent=5
 ```
+> Run these from the repo root so `.env` is loaded automatically. If you run inside `source/`, add `--env-file ../.env`.
 
 for tests!!
 

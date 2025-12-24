@@ -13,7 +13,7 @@ TID=$(json_get "id" "$f"); rm -f "$f"; [ -n "$TID" ] || die "tenant id missing"
 ok "tenant created $TID"
 
 r=$(post "/api/tokens" "$(cat <<JSON
-{"tenant":"$name","name":"reader","scopes":["devices:read"]}
+{"tenant":"$TID","name":"reader","scopes":["devices:read"]}
 JSON
 )")
 f="${r%:*}"; c="${r##*:}"
