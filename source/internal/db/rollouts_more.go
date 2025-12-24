@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 )
 
 func (s *Store) MigrateScheduler(ctx context.Context) error {
