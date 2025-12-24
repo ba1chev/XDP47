@@ -41,10 +41,10 @@ jobs:
         working-directory: ${{ env.WORKDIR }}
         run: go test ./...
       - name: gosec (SAST)
-        uses: securego/gosec@v2.20.0
-        with:
-          args: ./...
-          working-directory: ${{ env.WORKDIR }}
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
+          "$(go env GOPATH)/bin/gosec" ./...
 
   build-scan:
     needs: lint-test

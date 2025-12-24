@@ -34,8 +34,8 @@ func writeDeviceIDToDisk(id string) {
 	if id == "" {
 		return
 	}
-	_ = os.MkdirAll(stateDir(), 0o755)
-	_ = os.WriteFile(deviceIDPath(), []byte(id+"\n"), 0o644)
+	_ = os.MkdirAll(stateDir(), 0o750)
+	_ = os.WriteFile(deviceIDPath(), []byte(id+"\n"), 0o600)
 }
 
 func getenv(k, def string) string {
@@ -118,7 +118,8 @@ func main() {
 
 	for {
 		hb := map[string]interface{}{
-			"ts":     time.Now().UTC().Format(time.RFC3339Nano),
+			"ts": time.Now().UTC().Format(time.RFC3339Nano),
+			// nolint:gosec // pseudo-random metrics for demo/heartbeat
 			"cpu":    5 + rand.Float64()*30,
 			"mem":    50 + rand.Float64()*100,
 			"status": "ok",
