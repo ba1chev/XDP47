@@ -117,13 +117,14 @@ func createToken(w http.ResponseWriter, r *http.Request) {
 	if req.ID == "" {
 		req.ID = fmt.Sprintf("tok-%d", time.Now().UnixNano())
 	}
-	tok := xdb.ApiToken{ID: req.ID, Tenant: req.Tenant, Name: req.Name, Scopes: req.Scopes, CreatedAt: time.Now().UTC()}
+	rawTok := req.ID
+	tok := xdb.ApiToken{Tenant: req.Tenant, Name: req.Name, Scopes: req.Scopes, CreatedAt: time.Now().UTC()}
 	if store != nil && store.Enabled {
-		if err := store.CreateApiToken(r.Context(), tok); err != nil {
+		if err := store.CreateApiTokenHashed(r.Context(), rawTok, tok); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"id": tok.ID, "tenant": tok.Tenant, "name": tok.Name})
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": rawTok, "tenant": req.Tenant, "name": req.Name})
 }

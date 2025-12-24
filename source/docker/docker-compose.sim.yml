@@ -1,4 +1,3 @@
-version: "3.9"
 services:
   db:
     image: postgres:16
@@ -43,5 +42,5 @@ services:
       SIM_TENANTS: "alpha beta"
     volumes:
       - ../scripts/agent_bootstrap.sh:/bootstrap.sh:ro
-    entrypoint: ["/bin/sh","-c","tr -d '\r' < /bootstrap.sh > /tmp/ab.sh && chmod +x /tmp/ab.sh && exec /bin/sh /tmp/ab.sh"]
+    entrypoint: ["/bin/sh","-c","tr -d '\\r' < /bootstrap.sh > /tmp/ab.sh && chmod +x /tmp/ab.sh && exec /bin/sh /tmp/ab.sh"]
     restart: unless-stopped

@@ -60,9 +60,6 @@ func hasScope(scopes []string, required string) bool {
 	if required == "" {
 		return true
 	}
-	if len(scopes) == 0 {
-		return true // treat empty scopes as full access for backwards compatibility
-	}
 	for _, s := range scopes {
 		if s == required || s == "*" {
 			return true

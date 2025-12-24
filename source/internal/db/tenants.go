@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"time"
@@ -194,11 +196,24 @@ func (s *Store) FindToken(ctx context.Context, id string) (ApiToken, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+
+	// Prefer hashed lookup; fall back to plain for legacy rows.
+	hashed := hashToken(id)
 	err := s.pool.QueryRow(ctx, `
         SELECT id, tenant, name, scopes, created_at
         FROM api_tokens
         WHERE id = $1
-    `, id).Scan(&t.ID, &t.Tenant, &t.Name, &t.Scopes, &t.CreatedAt)
+    `, hashed).Scan(&t.ID, &t.Tenant, &t.Name, &t.Scopes, &t.CreatedAt)
+	if err == nil {
+		return t, nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) && hashed != id {
+		err = s.pool.QueryRow(ctx, `
+            SELECT id, tenant, name, scopes, created_at
+            FROM api_tokens
+            WHERE id = $1
+        `, id).Scan(&t.ID, &t.Tenant, &t.Name, &t.Scopes, &t.CreatedAt)
+	}
 	return t, err
 }
 
@@ -218,4 +233,18 @@ func (s *Store) HasTenant(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// CreateApiTokenHashed stores the SHA-256 hash of the raw token.
+func (s *Store) CreateApiTokenHashed(ctx context.Context, raw string, tok ApiToken) error {
+	tok.ID = hashToken(raw)
+	return s.CreateApiToken(ctx, tok)
+}
+
+func hashToken(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
