@@ -10,6 +10,7 @@ import (
 )
 
 func sseMetrics(w http.ResponseWriter, r *http.Request) {
+	//nolint:gosec // pseudo-random metrics for demo UI (math/rand is fine here)
 	id := chi.URLParam(r, "id")
 	if id == "" {
 		http.Error(w, "missing id", http.StatusBadRequest)
@@ -35,7 +36,6 @@ func sseMetrics(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case t := <-ticker.C:
-			// nolint:gosec // pseudo metrics for demo UI
 			payload := map[string]interface{}{
 				"ts":    t.UTC().Format(time.RFC3339Nano),
 				"cpu":   5 + rand.Float64()*30,
@@ -59,7 +59,7 @@ func sseMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func randomEvent() string {
-	// nolint:gosec // pseudo-randomness is fine for demo metrics stream
+	//nolint:gosec // pseudo-randomness is fine for demo metrics stream
 	events := []string{"", "process_exit", "tcp_retransmit", ""}
 	return events[rand.Intn(len(events))]
 }

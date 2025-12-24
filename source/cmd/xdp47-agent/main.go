@@ -54,6 +54,7 @@ func addAuth(req *http.Request, token string) {
 }
 
 func main() {
+	//nolint:gosec // math/rand is acceptable for demo heartbeats
 	control := getenv("XDP47_CONTROL_URL", "http://127.0.0.1:8080")
 	tenant := getenv("XDP47_TENANT", "demo-tenant")
 	deviceID := getenv("XDP47_DEVICE_ID", "")
