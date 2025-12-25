@@ -12,7 +12,7 @@ permissions:
 env:
   GO_VERSION: "1.23"
   WORKDIR: source
-  IMAGE_REPO: ghcr.io/${{ github.repository }}/xdp47
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   lint-test:
@@ -65,6 +65,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set image repo (lowercase)
+        run: |
+          echo "IMAGE_REPO=ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')/xdp47" >> $GITHUB_ENV
       - name: Build control image
         run: |
           docker build -f source/docker/control/Dockerfile -t $IMAGE_REPO-control:${{ github.sha }} source
