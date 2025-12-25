@@ -68,13 +68,13 @@ jobs:
         run: |
           docker build -f source/docker/agent/Dockerfile -t $IMAGE_REPO-agent:${{ github.sha }} source
       - name: Trivy scan (control)
-        uses: aquasecurity/trivy-action@v0.22.0
+        uses: aquasecurity/trivy-action@0.24.0
         with:
           image-ref: $IMAGE_REPO-control:${{ github.sha }}
           severity: CRITICAL,HIGH
           exit-code: "1"
       - name: Trivy scan (agent)
-        uses: aquasecurity/trivy-action@v0.22.0
+        uses: aquasecurity/trivy-action@0.24.0
         with:
           image-ref: $IMAGE_REPO-agent:${{ github.sha }}
           severity: CRITICAL,HIGH
