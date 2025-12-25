@@ -54,6 +54,27 @@ Notes:
 - If you need Postgres locally, deploy your own (e.g., bitnami/postgresql) and set `control.env.dbURL`.
 - Enable ingress with `minikube addons enable ingress` and set `control.ingress.enabled=true` if you prefer Ingress over port-forward.
 
+## Cleanup (minikube)
+After testing, clean up resources:
+```sh
+# detach Docker from minikube
+eval $(minikube docker-env -u)
+
+# remove release and PVCs (or delete namespace)
+helm uninstall xdp47
+kubectl delete pvc -l app=xdp47
+# optional: kubectl delete ns xdp47
+
+# stop or delete cluster
+minikube stop
+minikube delete
+
+# remove images inside minikube (optional)
+eval $(minikube docker-env)
+docker rmi xdp47-control:dev xdp47-agent:dev || true
+eval $(minikube docker-env -u)
+```
+
 ## Terraform (Kubernetes namespace)
 Path: `source/deploy/terraform`
 Creates a namespace for xdp47 (can extend with secrets/ingress later).
