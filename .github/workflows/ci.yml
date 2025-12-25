@@ -66,28 +66,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Set image repo (lowercase)
+        id: repo
         run: |
-          echo "IMAGE_REPO=ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')/xdp47" >> $GITHUB_ENV
+          repo="ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')/xdp47"
+          echo "repo=${repo}" >> "$GITHUB_OUTPUT"
       - name: Build control image
         run: |
-          docker build -f source/docker/control/Dockerfile -t $IMAGE_REPO-control:${{ github.sha }} source
+          docker build -f source/docker/control/Dockerfile -t ${{ steps.repo.outputs.repo }}-control:${{ github.sha }} source
       - name: Build agent image
         run: |
-          docker build -f source/docker/agent/Dockerfile -t $IMAGE_REPO-agent:${{ github.sha }} source
+          docker build -f source/docker/agent/Dockerfile -t ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }} source
       - name: Trivy scan (control)
         uses: aquasecurity/trivy-action@0.24.0
         with:
-          image-ref: $IMAGE_REPO-control:${{ github.sha }}
+          image-ref: ${{ steps.repo.outputs.repo }}-control:${{ github.sha }}
           severity: CRITICAL,HIGH
           exit-code: "1"
       - name: Trivy scan (agent)
         uses: aquasecurity/trivy-action@0.24.0
         with:
-          image-ref: $IMAGE_REPO-agent:${{ github.sha }}
+          image-ref: ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }}
           severity: CRITICAL,HIGH
           exit-code: "1"
       - name: Push images
         if: github.ref == 'refs/heads/main'
         run: |
-          docker push $IMAGE_REPO-control:${{ github.sha }}
-          docker push $IMAGE_REPO-agent:${{ github.sha }}
+          docker push ${{ steps.repo.outputs.repo }}-control:${{ github.sha }}
+          docker push ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }}
