@@ -10,7 +10,7 @@
 
 ## Helm chart
 - Chart path: `source/deploy/helm/xdp47`
-- Components: control Deployment/Service, optional agent Deployment, optional Ingress
+- Components: control Deployment/Service, optional agent Deployment, optional Ingress, optional Postgres (enabled by default in values)
 - Configure values (examples):
   - `control.env.dbURL=postgres://user:pass@host:5432/db?sslmode=disable`
   - `control.env.agentToken=...`
@@ -27,6 +27,8 @@ helm upgrade --install xdp47 source/deploy/helm/xdp47 \
   --set control.env.agentToken=... \
   --set agent.env.agentToken=...
 ```
+Notes:
+- If `postgres.enabled=true` (default), DSN is auto-wired to the in-cluster Postgres service. Override `control.env.dbURL` to use an external DB.
 
 ## Minikube quickstart (local demo)
 If you want a local cluster without managed K8s:

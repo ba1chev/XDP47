@@ -23,7 +23,7 @@ spec:
             - name: XDP47_LISTEN_ADDR
               value: {{ .Values.control.env.listenAddr | quote }}
             - name: XDP47_DB_URL
-              value: {{ .Values.control.env.dbURL | quote }}
+              value: {{ default (printf "postgres://%s:%s@%s-postgres:5432/%s?sslmode=disable" .Values.postgres.username .Values.postgres.password (include "xdp47.fullname" .) .Values.postgres.database) .Values.control.env.dbURL | quote }}
             - name: XDP47_AGENT_TOKEN
               value: {{ .Values.control.env.agentToken | quote }}
             - name: XDP47_SCHED_INTERVAL

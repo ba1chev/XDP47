@@ -4,7 +4,7 @@ control:
   resources: {}
   env:
     listenAddr: ":8080"
-    dbURL: ""                # postgres://user:pass@host:5432/db?sslmode=disable
+    dbURL: ""                # if empty and postgres.enabled=true, chart will fill internal DSN
     agentToken: ""           # dev token; prefer secrets
     sched:
       interval: "10s"
@@ -33,5 +33,10 @@ agent:
     stateDir: "/var/lib/xdp47"
 
 postgres:
-  enabled: false
-  dsn: "" # use when postgres.enabled=false
+  enabled: true
+  image: postgres:16
+  username: postgres
+  password: postgres
+  database: xdp47
+  storage: 2Gi
+  dsn: "" # override DSN; if empty and enabled=true, DSN is auto-built to internal service
