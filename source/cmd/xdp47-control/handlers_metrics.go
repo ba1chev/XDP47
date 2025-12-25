@@ -38,10 +38,10 @@ func sseMetrics(w http.ResponseWriter, r *http.Request) {
 		case t := <-ticker.C:
 			payload := map[string]interface{}{
 				"ts":    t.UTC().Format(time.RFC3339Nano),
-				"cpu":   5 + rand.Float64()*30,
-				"mem":   50 + rand.Float64()*100,
-				"psi":   map[string]float64{"cpu": rand.Float64() * 0.1, "io": rand.Float64() * 0.1},
-				"event": randomEvent(),
+				"cpu":   5 + rand.Float64()*30,                                                       // #nosec G404
+				"mem":   50 + rand.Float64()*100,                                                     // #nosec G404
+				"psi":   map[string]float64{"cpu": rand.Float64() * 0.1, "io": rand.Float64() * 0.1}, // #nosec G404
+				"event": randomEvent(),                                                               // #nosec G404
 			}
 			b, _ := json.Marshal(payload)
 			if _, err := w.Write([]byte("data: ")); err != nil {
@@ -59,7 +59,6 @@ func sseMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func randomEvent() string {
-	//nolint:gosec // pseudo-randomness is fine for demo metrics stream
 	events := []string{"", "process_exit", "tcp_retransmit", ""}
-	return events[rand.Intn(len(events))]
+	return events[rand.Intn(len(events))] // #nosec G404
 }

@@ -119,10 +119,9 @@ func main() {
 
 	for {
 		hb := map[string]interface{}{
-			"ts": time.Now().UTC().Format(time.RFC3339Nano),
-			// nolint:gosec // pseudo-random metrics for demo/heartbeat
-			"cpu":    5 + rand.Float64()*30,
-			"mem":    50 + rand.Float64()*100,
+			"ts":     time.Now().UTC().Format(time.RFC3339Nano),
+			"cpu":    5 + rand.Float64()*30,   // #nosec G404
+			"mem":    50 + rand.Float64()*100, // #nosec G404
 			"status": "ok",
 			"tags":   map[string]string{"agent": "xdp47"},
 		}
