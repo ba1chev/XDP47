@@ -45,10 +45,10 @@ helm upgrade --install xdp47 source/deploy/helm/xdp47 \
   --set agent.image=xdp47-agent:dev \
   --set control.env.agentToken=devtoken123 \
   --set agent.env.agentToken=devtoken123 \
-  --set agent.env.controlURL=http://xdp47-control:8080
+  --set agent.env.controlURL=http://xdp47-xdp47-control:8080
 
 # access UI (no ingress)
-kubectl port-forward svc/xdp47-control 8080:8080
+kubectl port-forward svc/xdp47-xdp47-control 8080:8080
 ```
 Notes:
 - If you need Postgres locally, deploy your own (e.g., bitnami/postgresql) and set `control.env.dbURL`.
