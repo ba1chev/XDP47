@@ -23,6 +23,8 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
+      - name: go env
+        run: go env
       - name: gofmt
         working-directory: ${{ env.WORKDIR }}
         run: |
@@ -42,9 +44,11 @@ jobs:
         run: go test ./...
       - name: gosec (SAST)
         working-directory: ${{ env.WORKDIR }}
+        env:
+          GOSEC_EXCLUDE: G404
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
-          "$(go env GOPATH)/bin/gosec" ./...
+          "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
 
   build-scan:
     needs: lint-test

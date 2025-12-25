@@ -4,6 +4,7 @@
 - Runs gofmt, golangci-lint, go test, gosec
 - Builds control/agent images, scans with Trivy, pushes to GHCR on main
 - Workflow location: `.github/workflows/ci.yml`
+- gosec excludes G404 (non-crypto rand) by config; for real randomness replace with crypto/rand
 - CD workflow (helm upgrade/install) with kubeconfig secret: `.github/workflows/cd.yml`
 - Jenkins alternative pipeline provided in `Jenkinsfile` (stages: lint/test, SAST, build, scan, push, deploy)
 
