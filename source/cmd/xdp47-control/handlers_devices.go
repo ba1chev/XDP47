@@ -94,26 +94,3 @@ func heartbeatHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"ok": "true"})
 }
-
-func jsonValueToString(v interface{}) string {
-	return (func() string {
-		switch t := v.(type) {
-		case string:
-			return t
-		default:
-			return toString(v)
-		}
-	})()
-}
-
-func toString(v interface{}) string {
-	b, _ := json.Marshal(v)
-	var s string
-
-	_ = json.Unmarshal(b, &s)
-	if s != "" {
-		return s
-	}
-
-	return string(b)
-}

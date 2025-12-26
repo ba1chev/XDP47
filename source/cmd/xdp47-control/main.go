@@ -16,12 +16,10 @@ import (
 )
 
 var application *app.App
-var staticToken string
 
 func main() {
 	dbURL := os.Getenv("XDP47_DB_URL")
 	agentToken := os.Getenv("XDP47_AGENT_TOKEN")
-	staticToken = agentToken
 
 	var store *xdb.Store
 	if dbURL != "" {
