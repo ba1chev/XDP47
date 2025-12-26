@@ -1,50 +1,66 @@
 # XDP47 — Edge Rollout Orchestrator
 
-Lightweight control plane + agents for staged updates on edge devices. Demo stack includes 5 agents and 5 demo apps; rollouts change the desired version, agents download the artifact, verify SHA, and “apply” it locally.
+XDP47 is a lightweight control plane + agent system for staged software updates on edge fleets (kiosks, POS, IoT). It supports multi-tenant data, wave-based rollouts, policies, and a demo stack with real-ish metrics from co-located apps.
 
-## How it works
-- Control plane (Go/Chi + Postgres) hosts REST + UI, tracks devices, artifacts, policies, tokens, rollouts.
-- Agent (Go) claims a device, sends heartbeats, checks desired version, downloads artifact from `artifact.uri`, verifies SHA256, writes it to shared state; the co-located demo app reads that version for metrics.
-- Rollout = selector + channel + artifact + waves; scheduler marks target devices, agents pull/apply.
-- Auth: bearer token (`XDP47_AGENT_TOKEN` or per-tenant token with scopes).
+## Components
+- **Control plane (Go/Chi + Postgres):** REST + HTML UI for devices, rollouts, artifacts, policies, tenants, tokens, system metrics. Scheduler runs waves and enforces policies (require_ok, grace, ratios, skip_offline).
+- **Agent (Go):** Claims a device, sends heartbeats, reads desired version/channel, downloads the artifact (URI), verifies SHA256, writes to shared state (`/var/lib/xdp47`), and marks applied. Can source metrics from a local app via `XDP47_METRICS_URL`.
+- **Demo app (Go):** Tiny HTTP server per device; reads `applied_version` from the shared volume and serves `/metrics` (cpu/mem/status derived from version). Used in demos to replace synthetic metrics.
+- **Data model (aggregates):** Device, Rollout, RolloutRun, Artifact, Policy, Tenant, ApiToken.
 
-## Quick start (dev/demo)
+## Workflow
+1) Create an **artifact** with URI + SHA (optional signature/metadata).  
+2) (Optional) Define a **policy** to set gating and offline rules.  
+3) Create a **rollout** (tenant, selector by labels, channel, waves, artifact_id, policy_id).  
+4) **Start** rollout: scheduler groups devices into waves; agents pull/apply the artifact.  
+5) Observe status/wave history via UI or `/api/rollouts/{id}/runs`; abort/retry as needed.
+
+## Demo stack (docker-compose)
+Starts control + Postgres + 5 agents + 5 demo apps sharing volumes for state/metrics:
 ```bash
 docker compose -f source/docker/docker-compose.dev.yml build --no-cache
 docker compose -f source/docker/docker-compose.dev.yml down
 docker compose -f source/docker/docker-compose.dev.yml up -d
 ```
-Starts control + db + 5 agents + 5 demo apps. UI: http://127.0.0.1:8080/ui/devices and /ui/rollouts.
+UI: http://127.0.0.1:8080/ui/devices and /ui/rollouts.
 
-## Workflow
-1) Create artifact (UI or POST /api/artifacts) with URI/SHA.  
-2) Optional policy (require_ok, grace, ratio, skip_offline).  
-3) Create rollout (tenant, label selector, channel, waves, artifact_id, policy_id).  
-4) Start rollout: scheduler waves through devices; agents pull artifact and apply.  
-5) Observe status/runs in UI or `/api/rollouts/{id}/runs`.
+## APIs (shortlist)
+- Public GET: `/api/devices`, `/api/rollouts`, `/api/rollouts/{id}/runs`, `/api/artifacts`, `/api/policies`, `/api/tenants`, `/api/tokens`, `/healthz`.
+- Auth POST (Bearer): `/api/devices/claim`, `/api/devices/{id}/heartbeat`, `/api/rollouts` + `:start|:retry|:abort`, `/api/artifacts`, `/api/policies`, `/api/tenants`, `/api/tokens`.
+- Scopes: `devices:write`, `rollouts:write`, `artifacts:write`, `policies:write`, `tenants:write`, `tokens:write` (dev token bypasses scopes).
 
-## CI/CD
-- GitHub Actions: gofmt/lint/test/gosec, build + Trivy scan, push (control/agent/demoapp) to GHCR on `main`.
-- Jenkinsfile: same build/scan/push; Helm deploy hook (demo app not part of chart by default).
+## Configuration (key env)
+- Control: `XDP47_DB_URL`, `XDP47_AGENT_TOKEN`, `XDP47_LISTEN_ADDR`, `XDP47_SCHED_INTERVAL`, `XDP47_SCHED_GRACE`, `XDP47_SCHED_REQUIRE_OK`, `XDP47_SCHED_SKIP_OFFLINE`.
+- Agent: `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS` (comma key=val), `XDP47_AGENT_TOKEN`, `XDP47_METRICS_URL` (e.g., http://app:9090/metrics), `XDP47_STATE_DIR`.
 
 ## Kubernetes (Helm)
-Chart: `deploy/helm/xdp47`. Control + Agent; optional demo app sidecar (`demoApp.enabled=true`, `agent.env.metricsURL=http://127.0.0.1:9090/metrics`). Example:
+Chart: `source/deploy/helm/xdp47`. Deploys control + agent; optional demo app sidecar:
 ```bash
 helm upgrade --install xdp47 source/deploy/helm/xdp47 \
   --set control.image=ghcr.io/your-org/xdp47-control:TAG \
   --set agent.image=ghcr.io/your-org/xdp47-agent:TAG \
   --set control.env.dbURL=postgres://... \
   --set control.env.agentToken=devtoken123 \
-  --set agent.env.agentToken=devtoken123
+  --set agent.env.agentToken=devtoken123 \
+  --set demoApp.enabled=true \
+  --set agent.env.metricsURL=http://127.0.0.1:9090/metrics
 ```
+Postgres can be in-cluster (default) or external via `control.env.dbURL`.
 
-## Config (essentials)
-- Control: `XDP47_DB_URL`, `XDP47_AGENT_TOKEN`, `XDP47_SCHED_*` (interval/grace/require_ok/skip_offline).  
-- Agent: `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS`, `XDP47_AGENT_TOKEN`, `XDP47_METRICS_URL` (if demo app), `XDP47_STATE_DIR`.
+## CI/CD
+- **GitHub Actions:** gofmt, golangci-lint, go test, gosec; build + Trivy scan; push control/agent/demoapp images to GHCR on `main`.
+- **Jenkinsfile:** similar pipeline (lint/test, gosec, build/scan/push); Helm deploy hook (demo app not auto-deployed by chart unless enabled).
 
-## API (short)
-- Public GET: `/api/devices`, `/api/rollouts`, `/api/rollouts/{id}/runs`, `/api/artifacts`, `/api/policies`, `/api/tenants`, `/api/tokens`, `/healthz`.
-- Auth POST: `/api/devices/claim`, `/api/devices/{id}/heartbeat`, `/api/rollouts` + `:start|:retry|:abort`, `/api/artifacts`, `/api/policies`, `/api/tenants`, `/api/tokens`.
+## State & metrics
+- Control state in Postgres.  
+- Agent state in volume: `device_id`, `applied_version`, `applied_<artifact_id>`.  
+- Metrics: from demo app when `XDP47_METRICS_URL` is set; fallback to synthetic random values.
 
-## Demo metrics
-Demo app listens on `:9090/metrics`, returns cpu/mem/status based on `applied_version` in the shared volume. Agent forwards these in heartbeat.
+## Rollout semantics
+- Waves distribute matching devices evenly. Status: `draft` → `running` → `completed`/`partial`/`failed`/`aborted`.  
+- Policies override scheduler defaults (require_ok, skip_offline, grace_seconds, min_success_ratio, max_failures_per_wave, abort_on_zero_eligible).
+
+## Testing
+- `go test ./...` (unit/compilation).  
+- Shell smoke tests in `source/tests` (health, claim/heartbeat, artifacts, policies, rollouts happy/no-match/mixed, auth negative, tenants/tokens, list views).  
+- CI runs gosec with G404 excluded (intentional use of math/rand in demo paths).
