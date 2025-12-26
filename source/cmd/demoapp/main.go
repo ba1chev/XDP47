@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type Metrics struct {
@@ -17,7 +18,8 @@ type Metrics struct {
 }
 
 func version(stateDir string) string {
-	b, err := os.ReadFile(filepath.Join(stateDir, "applied_version"))
+	path := filepath.Join(stateDir, "applied_version") // fixed filename, no user input
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return "v0"
 	}
@@ -47,6 +49,14 @@ func main() {
 		_ = json.NewEncoder(w).Encode(m)
 	})
 	addr := ":9090"
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 	log.Printf("demoapp listening on %s (state=%s)", addr, stateDir)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	log.Fatal(srv.ListenAndServe())
 }
