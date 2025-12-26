@@ -1,5 +1,5 @@
 import { authHeaders, getJSON, postJSON } from './api.js';
-import { getToken, bindTokenInput } from './auth.js';
+import { getToken, bindTokenInput, saveToken } from './auth.js';
 import { makeToast } from './toast.js';
 import { attachParticles } from './particles.js';
 
@@ -7,6 +7,11 @@ export function initTenantsPage() {
   attachParticles();
   const toast = makeToast();
   bindTokenInput('tok', toast);
+  window.saveTok = () => {
+    const v = document.getElementById('tok')?.value.trim();
+    saveToken(v || '');
+    toast(v ? 'Token saved' : 'Token cleared');
+  };
 
   async function createTenant(){
     const name = document.getElementById('tenantName').value.trim();

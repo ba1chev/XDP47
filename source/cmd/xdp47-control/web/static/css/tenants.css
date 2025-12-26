@@ -1,0 +1,7 @@
+:root{
+  --bg:#0b0e14; --panel:#0f172a; --line:#334155; --line2:#2a2f3a;
+  --muted:#9aa0a6; --text:#e6e6e6; --brand:#1f6feb;
+}
+.row{grid-template-columns:repeat(4,minmax(160px,1fr))}
+.row.full{grid-template-columns:1fr}
+.pill{margin-right:4px}
