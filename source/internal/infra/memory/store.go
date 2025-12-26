@@ -12,25 +12,25 @@ import (
 // Store provides in-memory repositories implementing the domain interfaces.
 // It is intended for dev/demo mode and unit tests.
 type Store struct {
-	mu       sync.RWMutex
-	devices  map[string]domain.Device
-	rollouts map[string]domain.Rollout
-	runs     map[string][]domain.RolloutRun
-	policies map[string]domain.Policy
+	mu        sync.RWMutex
+	devices   map[string]domain.Device
+	rollouts  map[string]domain.Rollout
+	runs      map[string][]domain.RolloutRun
+	policies  map[string]domain.Policy
 	artifacts map[string]domain.Artifact
-	tenants  map[string]domain.Tenant
-	tokens   map[string]domain.ApiToken
+	tenants   map[string]domain.Tenant
+	tokens    map[string]domain.ApiToken
 }
 
 func New() *Store {
 	return &Store{
-		devices:  map[string]domain.Device{},
-		rollouts: map[string]domain.Rollout{},
-		runs:     map[string][]domain.RolloutRun{},
-		policies: map[string]domain.Policy{},
+		devices:   map[string]domain.Device{},
+		rollouts:  map[string]domain.Rollout{},
+		runs:      map[string][]domain.RolloutRun{},
+		policies:  map[string]domain.Policy{},
 		artifacts: map[string]domain.Artifact{},
-		tenants:  map[string]domain.Tenant{},
-		tokens:   map[string]domain.ApiToken{},
+		tenants:   map[string]domain.Tenant{},
+		tokens:    map[string]domain.ApiToken{},
 	}
 }
 
@@ -157,7 +157,7 @@ func (s *Store) InsertRolloutRun(ctx context.Context, runID, rolloutID string, w
 	s.runs[rolloutID] = append(s.runs[rolloutID], domain.RolloutRun{
 		ID:        runID,
 		RolloutID: rolloutID,
-        WaveIndex: waveIndex,
+		WaveIndex: waveIndex,
 		Status:    status,
 		StartedAt: now,
 	})

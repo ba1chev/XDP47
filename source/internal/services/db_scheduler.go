@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	domain "github.com/example/xdp47/internal/domain"
 	xdb "github.com/example/xdp47/internal/db"
+	domain "github.com/example/xdp47/internal/domain"
 	oldsched "github.com/example/xdp47/internal/scheduler"
 )
 

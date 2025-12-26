@@ -10,10 +10,10 @@ import (
 )
 
 type Metrics struct {
-	CPU    float64 `json:"cpu"`
-	MEM    float64 `json:"mem"`
-	Status string  `json:"status"`
-	Version string `json:"version"`
+	CPU     float64 `json:"cpu"`
+	MEM     float64 `json:"mem"`
+	Status  string  `json:"status"`
+	Version string  `json:"version"`
 }
 
 func version(stateDir string) string {

@@ -11,8 +11,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/example/xdp47/internal/app"
-	domain "github.com/example/xdp47/internal/domain"
 	xdb "github.com/example/xdp47/internal/db"
+	domain "github.com/example/xdp47/internal/domain"
 )
 
 var application *app.App

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	domain "github.com/example/xdp47/internal/domain"
 	xdb "github.com/example/xdp47/internal/db"
+	domain "github.com/example/xdp47/internal/domain"
 )
 
 // Store is an adapter that wraps the existing PostgreSQL store to satisfy

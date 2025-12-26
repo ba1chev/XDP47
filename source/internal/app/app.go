@@ -3,10 +3,10 @@ package app
 import (
 	"context"
 
+	xdb "github.com/example/xdp47/internal/db"
 	domain "github.com/example/xdp47/internal/domain"
 	"github.com/example/xdp47/internal/infra/memory"
 	"github.com/example/xdp47/internal/infra/pgstore"
-	xdb "github.com/example/xdp47/internal/db"
 	"github.com/example/xdp47/internal/services"
 )
 
@@ -20,20 +20,20 @@ type Config struct {
 // App bundles all domain services. It keeps construction in one place so that
 // the HTTP layer can be thin and dependency-injected.
 type App struct {
-	Devices  domain.DeviceService
-	Rollouts domain.RolloutService
-	Policies domain.PolicyService
+	Devices   domain.DeviceService
+	Rollouts  domain.RolloutService
+	Policies  domain.PolicyService
 	Artifacts domain.ArtifactService
-	Tenants  domain.TenantService
-	Tokens   domain.TokenService
+	Tenants   domain.TenantService
+	Tokens    domain.TokenService
 
 	Repos struct {
-		Devices  domain.DeviceRepo
-		Rollouts domain.RolloutRepo
-		Policies domain.PolicyRepo
+		Devices   domain.DeviceRepo
+		Rollouts  domain.RolloutRepo
+		Policies  domain.PolicyRepo
 		Artifacts domain.ArtifactRepo
-		Tenants  domain.TenantRepo
-		Tokens   domain.TokenRepo
+		Tenants   domain.TenantRepo
+		Tokens    domain.TokenRepo
 	}
 
 	Scheduler domain.Scheduler
@@ -86,14 +86,14 @@ func Build(ctx context.Context, cfg Config, store *xdb.Store) (*App, error) {
 	}
 
 	app := &App{
-		Devices:  services.NewDeviceService(devRepo, clk, ids, log),
-		Policies: services.NewPolicyService(polRepo, clk, ids),
+		Devices:   services.NewDeviceService(devRepo, clk, ids, log),
+		Policies:  services.NewPolicyService(polRepo, clk, ids),
 		Artifacts: services.NewArtifactService(artRepo, clk, ids),
-		Tenants:  services.NewTenantService(tenRepo, clk, ids),
-		Tokens:   services.NewTokenService(tokRepo, clk, ids),
-		Clock:    clk,
-		IDs:      ids,
-		Logger:   log,
+		Tenants:   services.NewTenantService(tenRepo, clk, ids),
+		Tokens:    services.NewTokenService(tokRepo, clk, ids),
+		Clock:     clk,
+		IDs:       ids,
+		Logger:    log,
 		Scheduler: sched,
 	}
 	app.Rollouts = services.NewRolloutService(roRepo, devRepo, polRepo, sched, clk, ids, log, cfg.SchedulerOptions)
