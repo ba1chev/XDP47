@@ -59,10 +59,19 @@ func (a *Agent) Run(ctx context.Context) error {
 		case <-ticker.C:
 			hb := HeartbeatPayload{
 				TS:   a.clock.Now().Format(time.RFC3339Nano),
-				CPU:  5 + a.rng.Float64()*30,   // #nosec G404
-				MEM:  50 + a.rng.Float64()*100, // #nosec G404
+				CPU:  5 + a.rng.Float64()*30,   // fallback: #nosec G404
+				MEM:  50 + a.rng.Float64()*100, // fallback: #nosec G404
 				Stat: "ok",
 				Tags: map[string]interface{}{"agent": "xdp47"},
+			}
+			if a.cfg.MetricsURL != "" {
+				if cpu, mem, st, err := a.client.GetAppMetrics(ctx, a.cfg.MetricsURL); err == nil {
+					hb.CPU = cpu
+					hb.MEM = mem
+					if st != "" {
+						hb.Stat = st
+					}
+				}
 			}
 			if err := a.client.Heartbeat(ctx, deviceID, hb); err != nil {
 				log.Printf("heartbeat error: %v", err)

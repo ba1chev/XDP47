@@ -42,10 +42,23 @@ services:
       XDP47_TENANT: "demo-tenant"
       XDP47_DEVICE_LABELS: "store=sofia-01,role=kiosk,track=canary-only"
       XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
+      XDP47_METRICS_URL: "http://app1:9090/metrics"
+    depends_on:
+      - control
+      - app1
+    volumes:
+      - xdp47_agent1:/var/lib/xdp47 
+
+  app1:
+    build:
+      context: ..
+      dockerfile: docker/app/Dockerfile
+    environment:
+      APP_STATE_DIR: /var/lib/xdp47
     depends_on:
       - control
     volumes:
-      - xdp47_agent1:/var/lib/xdp47 
+      - xdp47_agent1:/var/lib/xdp47
 
   agent2:
     build:
@@ -56,10 +69,23 @@ services:
       XDP47_TENANT: "demo-tenant"
       XDP47_DEVICE_LABELS: "store=sofia-02,role=kiosk"
       XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
+      XDP47_METRICS_URL: "http://app2:9090/metrics"
+    depends_on:
+      - control
+      - app2
+    volumes:
+      - xdp47_agent2:/var/lib/xdp47 
+
+  app2:
+    build:
+      context: ..
+      dockerfile: docker/app/Dockerfile
+    environment:
+      APP_STATE_DIR: /var/lib/xdp47
     depends_on:
       - control
     volumes:
-      - xdp47_agent2:/var/lib/xdp47 
+      - xdp47_agent2:/var/lib/xdp47
 
 volumes:
   pgdata:

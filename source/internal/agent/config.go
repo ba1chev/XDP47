@@ -13,6 +13,7 @@ type Config struct {
 	Token      string
 	StateDir   string
 	Labels     map[string]string
+	MetricsURL string
 }
 
 // FromEnv builds Config using the legacy environment variables, preserving
@@ -26,6 +27,7 @@ func FromEnv() Config {
 		Token:      os.Getenv("XDP47_AGENT_TOKEN"),
 		StateDir:   getenv("XDP47_STATE_DIR", "/var/lib/xdp47"),
 		Labels:     parseLabels(labelStr),
+		MetricsURL: getenv("XDP47_METRICS_URL", ""),
 	}
 }
 

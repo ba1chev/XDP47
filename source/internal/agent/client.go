@@ -17,6 +17,7 @@ type ControlClient interface {
 	GetDevice(ctx context.Context, deviceID string) (Device, error)
 	GetArtifact(ctx context.Context, id string) (Artifact, error)
 	Download(ctx context.Context, url string) ([]byte, error)
+	GetAppMetrics(ctx context.Context, url string) (float64, float64, string, error)
 }
 
 type HTTPClient struct {
@@ -153,6 +154,27 @@ func (c *HTTPClient) Download(ctx context.Context, url string) ([]byte, error) {
 		return nil, fmt.Errorf("download %s: HTTP %d", url, res.StatusCode)
 	}
 	return io.ReadAll(res.Body)
+}
+
+func (c *HTTPClient) GetAppMetrics(ctx context.Context, url string) (float64, float64, string, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	res, err := c.client.Do(req)
+	if err != nil {
+		return 0, 0, "", fmt.Errorf("app metrics: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return 0, 0, "", fmt.Errorf("app metrics HTTP %d", res.StatusCode)
+	}
+	var payload struct {
+		CPU    float64 `json:"cpu"`
+		MEM    float64 `json:"mem"`
+		Status string  `json:"status"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil {
+		return 0, 0, "", err
+	}
+	return payload.CPU, payload.MEM, payload.Status, nil
 }
 
 func (c *HTTPClient) addAuth(req *http.Request) {

@@ -13,6 +13,7 @@ endif
 
 CONTROL := $(BIN_DIR)/xdp47-control$(EXE)
 AGENT   := $(BIN_DIR)/xdp47-agent$(EXE)
+APP     := $(BIN_DIR)/xdp47-demoapp$(EXE)
 
 GO ?= go
 
@@ -26,6 +27,7 @@ build: deps
 	$(MKDIR)
 	$(GO) build -o $(CONTROL) ./cmd/xdp47-control
 	$(GO) build -o $(AGENT)   ./cmd/xdp47-agent
+	$(GO) build -o $(APP)     ./cmd/demoapp
 
 run-control: build
 	$(CONTROL)
