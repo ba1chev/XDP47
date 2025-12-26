@@ -19,7 +19,7 @@ type Metrics struct {
 
 func version(stateDir string) string {
 	path := filepath.Join(stateDir, "applied_version") // fixed filename, no user input
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 false positive: fixed filename in trusted state dir
 	if err != nil {
 		return "v0"
 	}
