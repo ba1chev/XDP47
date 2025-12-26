@@ -10,38 +10,30 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/example/xdp47/internal/app"
+	domain "github.com/example/xdp47/internal/domain"
 	xdb "github.com/example/xdp47/internal/db"
 )
 
-var devices = map[string]*Device{}
-var store *xdb.Store
+var application *app.App
+var staticToken string
 
 func main() {
 	dbURL := os.Getenv("XDP47_DB_URL")
 	agentToken := os.Getenv("XDP47_AGENT_TOKEN")
+	staticToken = agentToken
 
+	var store *xdb.Store
 	if dbURL != "" {
 		ctx := context.Background()
 		var err error
-
 		for i := 0; i < 6; i++ {
 			store, err = xdb.Connect(ctx, dbURL)
 			if err == nil {
-				if err = store.Migrate(ctx); err == nil {
-					// Ensure all domain tables are created before serving requests. Order
-					// does not matter, but we keep devices first for backward
-					// compatibility.
-					_ = store.MigrateArtifacts(ctx)
-					_ = store.MigratePolicies(ctx)
-					_ = store.MigrateTenants(ctx)
-					_ = store.MigrateRollouts(ctx)
-					_ = store.MigrateScheduler(ctx)
-					log.Printf("[db] connected & migrated: %s", redacted(dbURL))
-					break
-				}
+				log.Printf("[db] connected: %s", redacted(dbURL))
+				break
 			}
-
-			log.Printf("[db] connect/migrate failed: %v (retrying...)", err)
+			log.Printf("[db] connect failed: %v (retrying...)", err)
 			time.Sleep(time.Duration(1<<i) * time.Second)
 		}
 		if store == nil || !store.Enabled {
@@ -51,13 +43,34 @@ func main() {
 		log.Printf("[db] XDP47_DB_URL not set; running in memory mode")
 	}
 
+	schedOpts := domain.SchedulerOptions{
+		WaveInterval:        parseDurationEnv("XDP47_SCHED_INTERVAL", 8*time.Second),
+		HeartbeatGrace:      parseDurationEnv("XDP47_SCHED_GRACE", 2*time.Minute),
+		RequireOK:           parseBoolEnv("XDP47_SCHED_REQUIRE_OK", false),
+		SkipOffline:         parseBoolEnv("XDP47_SCHED_SKIP_OFFLINE", true),
+		MinSuccessRatio:     0,
+		MaxFailuresPerWave:  0,
+		AbortOnZeroEligible: false,
+	}
+
+	cfg := app.Config{
+		UseMemory:        store == nil || !store.Enabled,
+		SchedulerOptions: schedOpts,
+	}
+
+	appCtx, err := app.Build(context.Background(), cfg, store)
+	if err != nil {
+		log.Fatalf("build app: %v", err)
+	}
+	application = appCtx
+
 	addr := os.Getenv("XDP47_LISTEN_ADDR")
 
 	if addr == "" {
 		addr = ":8080"
 	}
 
-	mustAuth := BuildAuthMiddleware(agentToken, store)
+	mustAuth := BuildAuthMiddleware(agentToken, application.Tokens)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)

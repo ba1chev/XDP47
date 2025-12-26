@@ -17,8 +17,8 @@ type DeviceService interface {
 type RolloutService interface {
 	List(ctx context.Context, tenant string) ([]Rollout, error)
 	Create(ctx context.Context, in CreateRolloutInput) (Rollout, error)
-	Start(ctx context.Context, id string) error
-	Retry(ctx context.Context, id string) (Rollout, error)
+	Start(ctx context.Context, id string) (context.CancelFunc, error)
+	Retry(ctx context.Context, id string) (Rollout, context.CancelFunc, error)
 	Abort(ctx context.Context, id string) error
 	Simulate(ctx context.Context, id string, waves int) ([]WavePlan, int, error)
 	Runs(ctx context.Context, id string) ([]RolloutRun, error)

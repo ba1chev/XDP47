@@ -2,24 +2,16 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"time"
 
-	xdb "github.com/example/xdp47/internal/db"
+	domain "github.com/example/xdp47/internal/domain"
 )
 
 // listTenants handles GET /api/tenants and returns all tenants. If the
 // underlying store is disabled, it returns an empty list. Tenants are
 // serialized as JSON.
 func listTenants(w http.ResponseWriter, r *http.Request) {
-	if store == nil || !store.Enabled {
-		// memory mode: no tenants
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]any{})
-		return
-	}
-	ts, err := store.ListTenants(r.Context())
+	ts, err := application.Tenants.List(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -48,15 +40,10 @@ func createTenant(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "name required", http.StatusBadRequest)
 		return
 	}
-	if req.ID == "" {
-		req.ID = fmt.Sprintf("tenant-%d", time.Now().UnixNano())
-	}
-	t := xdb.Tenant{ID: req.ID, Name: req.Name, Settings: map[string]any{}, CreatedAt: time.Now().UTC()}
-	if store != nil && store.Enabled {
-		if err := store.CreateTenant(r.Context(), t); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	t, err := application.Tenants.Create(r.Context(), req.Name, req.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"id": t.ID, "name": t.Name})
@@ -67,12 +54,7 @@ func createTenant(w http.ResponseWriter, r *http.Request) {
 // an empty list is returned. Tokens are serialized as JSON.
 func listTokens(w http.ResponseWriter, r *http.Request) {
 	tenant := r.URL.Query().Get("tenant")
-	if store == nil || !store.Enabled {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]any{})
-		return
-	}
-	ts, err := store.ListApiTokens(r.Context(), tenant)
+	ts, err := application.Tokens.List(r.Context(), tenant)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -89,42 +71,16 @@ func listTokens(w http.ResponseWriter, r *http.Request) {
 // "scopes" array can be provided. If no token ID is provided, a unique
 // token string is generated. The created token string is returned.
 func createToken(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ID     string   `json:"id"`
-		Tenant string   `json:"tenant"`
-		Name   string   `json:"name"`
-		Scopes []string `json:"scopes"`
-	}
+	var req domain.CreateTokenInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Tenant == "" || req.Name == "" {
-		http.Error(w, "tenant and name required", http.StatusBadRequest)
+	tok, err := application.Tokens.Create(r.Context(), req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if store != nil && store.Enabled {
-		okTenant, err := store.HasTenant(r.Context(), req.Tenant)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !okTenant {
-			http.Error(w, "tenant not found", http.StatusBadRequest)
-			return
-		}
-	}
-	if req.ID == "" {
-		req.ID = fmt.Sprintf("tok-%d", time.Now().UnixNano())
-	}
-	rawTok := req.ID
-	tok := xdb.ApiToken{Tenant: req.Tenant, Name: req.Name, Scopes: req.Scopes, CreatedAt: time.Now().UTC()}
-	if store != nil && store.Enabled {
-		if err := store.CreateApiTokenHashed(r.Context(), rawTok, tok); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"id": rawTok, "tenant": req.Tenant, "name": req.Name})
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": tok.ID, "tenant": tok.Tenant, "name": tok.Name})
 }

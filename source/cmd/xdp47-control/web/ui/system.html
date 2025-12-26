@@ -32,8 +32,6 @@
   tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}
   .muted{color:var(--muted)}
   .right{text-align:right}
-
-  /* particle canvas */
   #particle-canvas{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:0}
 </style>
 </head>
@@ -49,7 +47,6 @@
       <a class="btn" href="/ui/devices">Devices</a>
       <a class="btn" href="/ui/rollouts">Rollouts</a>
       <a class="btn" href="/ui/policies">Policies</a>
-      <!-- Added Tenants link to navigate directly to tenant/token management from the System page -->
       <a class="btn" href="/ui/tenants">Tenants</a>
     </div>
   </div>
@@ -129,193 +126,9 @@
   </div>
 </div>
 
-<script>
-const $now = document.getElementById('now');
-setInterval(()=>{$now.textContent = new Date().toUTCString();},1000);
-
-function humanBytes(n){
-  const u=['B','KB','MB','GB','TB','PB']; let i=0, x=Number(n);
-  while(x>=1024 && i<u.length-1){ x/=1024; i++; }
-  return x.toFixed(x<10?2:1)+' '+u[i];
-}
-function pct(p){ return (p||0).toFixed(1)+'%'; }
-function setBar(el, p){ el.style.width = Math.max(0, Math.min(100, p||0)) + '%'; }
-function Q(id){ return document.getElementById(id); }
-function fmtMhz(arr){ return arr && arr.length ? arr.map((v,i)=>`CPU${i}: ${v.toFixed(0)} MHz`).join(' | ') : ''; }
-function round1(x){ return (x||0).toFixed(1); }
-
-function render(s){
-  // CPU
-  Q('cpuTotal').textContent = `Total — ${round1(s.cpu.percent_total)}%`;
-  setBar(Q('cpuTotalBar'), s.cpu.percent_total);
-  Q('cpuPerCore').textContent = (s.cpu.percent_core||[]).map((v,i)=>`CPU${i}: ${round1(v)}%`).join(' | ');
-  Q('cpuMhz').textContent = `Avg: ${round1(s.cpu.mhz_avg)} MHz  ·  ${fmtMhz(s.cpu.mhz_per_core)}`;
-  Q('load').textContent = s.load ? `Load: ${s.load.load1.toFixed(2)} ${s.load.load5.toFixed(2)} ${s.load.load15.toFixed(2)}` : '';
-
-  // Memory
-  const memP = s.memory.used_percent||0;
-  Q('memUsed').textContent = `Used — ${round1(memP)}%`;
-  setBar(Q('memBar'), memP);
-  Q('memTotal').textContent = `Total ${humanBytes(s.memory.total)}  ·  Used ${humanBytes(s.memory.used)}  ·  Free ${humanBytes(s.memory.free)}`;
-  Q('swap').textContent = `Swap  Used ${humanBytes(s.memory.swap_used)} / ${humanBytes(s.memory.swap_total)}  (${round1(s.memory.swap_percent||0)}%)`;
-
-  // Disk root
-  Q('diskUsed').textContent = `Used — ${round1(s.disk.used_percent)}%`;
-  setBar(Q('diskBar'), s.disk.used_percent||0);
-  Q('diskTotal').textContent = `Total ${humanBytes(s.disk.total)}  ·  Used ${humanBytes(s.disk.used)}  ·  Free ${humanBytes(s.disk.free)}`;
-
-  // Host
-  const h=s.host||{};
-  const up = h.uptime ? `${Math.floor(h.uptime/3600)}h ${(Math.floor(h.uptime/60)%60)}m` : '';
-  Q('hostInfo').textContent =
-    `Hostname  ${h.hostname||''}\nUptime    ${up}\nPlatform  ${h.platform||''} ${h.platform_version||''}\nKernel    ${h.kernel_version||''} / ${h.kernel_arch||h.kernel_architecture||''}`;
-
-  // Net rates
-  const nbody = document.querySelector('#tblNet tbody');
-  nbody.innerHTML = (s.net_rates||[]).map(x =>
-    `<tr><td class="mono">${x.name}</td>
-      <td class="right mono">${humanBytes(x.rx_bps)}/s</td>
-      <td class="right mono">${humanBytes(x.tx_bps)}/s</td>
-      <td class="right mono">${round1(x.rx_pps)}</td>
-      <td class="right mono">${round1(x.tx_pps)}</td></tr>`
-  ).join('') || `<tr><td class="muted" colspan="5">No interfaces</td></tr>`;
-
-  // Disk I/O
-  const dbody = document.querySelector('#tblDisk tbody');
-  dbody.innerHTML = (s.disk_io||[]).map(x =>
-    `<tr><td class="mono">${x.name}</td>
-      <td class="right mono">${humanBytes(x.read_bps)}/s</td>
-      <td class="right mono">${humanBytes(x.write_bps)}/s</td>
-      <td class="right mono">${round1(x.read_iops)}</td>
-      <td class="right mono">${round1(x.write_iops)}</td>
-      <td class="right mono">${round1(x.util_pct)}</td></tr>`
-  ).join('') || `<tr><td class="muted" colspan="6">No devices</td></tr>`;
-
-  // Filesystems
-  const fsBody = document.querySelector('#tblFs tbody');
-  fsBody.innerHTML = (s.filesystems||[]).map(f =>
-    `<tr><td class="mono">${f.mount}</td><td class="mono">${f.fs}</td>
-      <td class="right mono">${round1(f.used_percent)}</td>
-      <td class="right mono">${humanBytes(f.used)}</td>
-      <td class="right mono">${humanBytes(f.total)}</td></tr>`
-  ).join('') || `<tr><td class="muted" colspan="5">No filesystems</td></tr>`;
-
-  // Top procs
-  const pBody = document.querySelector('#tblProcs tbody');
-  pBody.innerHTML = (s.top_procs||[]).map(p =>
-    `<tr><td class="mono">${p.pid}</td><td class="mono">${p.name}</td>
-      <td class="right mono">${round1(p.cpu_percent)}</td>
-      <td class="right mono">${round1(p.mem_percent)}</td></tr>`
-  ).join('') || `<tr><td class="muted" colspan="4">No data</td></tr>`;
-}
-
-async function tick(){
-  try{
-    const res = await fetch('/api/system', {cache:'no-store'});
-    const s = await res.json();
-    render(s);
-  }catch(e){
-    console.error(e);
-  }
-}
-
-tick();
-setInterval(tick, 2000);
-</script>
-</script>
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-  const canvas = document.getElementById('particle-canvas');
-  const ctx = canvas.getContext('2d');
-  const particles = [];
-  // Reduce the number of particles to lighten the display
-  const numParticles = 120;
-  // Increase the radius for repulsion and strengthen the force for a more visible effect
-  const maxDistance = 120;
-  const repelForce = 5.0;
-  const friction = 0.88;
-  // Separation settings: increase distance and force to avoid clustering
-  const separationDistance = 100;
-  const separationForce = 0.4;
-  let mouseX = null;
-  let mouseY = null;
-  function resize(){
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-  }
-  resize();
-  window.addEventListener('resize', resize);
-  for(let i=0; i < numParticles; i++){
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      // Wider initial velocity range for faster motion
-      // Give particles a wider initial velocity range for a more energetic feel
-      vx: (Math.random() - 0.5) * 2.0,
-      vy: (Math.random() - 0.5) * 2.0,
-      // Further reduce particle size for a lighter visual effect
-      size: 0.5 + Math.random() * 0.5
-    });
-  }
-  // Listen for mouse movements on the window because the canvas has pointer-events:none
-  window.addEventListener('mousemove', e => {
-    const rect = canvas.getBoundingClientRect();
-    mouseX = e.clientX - rect.left;
-    mouseY = e.clientY - rect.top;
-  });
-  window.addEventListener('mouseout', () => { mouseX = null; mouseY = null; });
-  function update(){
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    // Separation repulsion: push particles away from each other if they're too close
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      for (let j = 0; j < particles.length; j++) {
-        if (i === j) continue;
-        const q = particles[j];
-        const dx2 = p.x - q.x;
-        const dy2 = p.y - q.y;
-        const dist2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
-        if (dist2 > 0 && dist2 < separationDistance) {
-          const force2 = (separationDistance - dist2) / separationDistance * separationForce;
-          p.vx += (dx2 / dist2) * force2;
-          p.vy += (dy2 / dist2) * force2;
-        }
-      }
-    }
-    for(const p of particles){
-      if(mouseX !== null && mouseY !== null){
-        const dx = p.x - mouseX;
-        const dy = p.y - mouseY;
-        const dist = Math.sqrt(dx*dx + dy*dy);
-        if(dist < maxDistance && dist > 0){
-        // Compute a stronger, distance-weighted repulsion force that pushes
-        // particles away in a normalized direction when near the cursor. Ensure
-        // the force is non-negative to avoid attracting when beyond range.
-        const force = Math.max(0, (maxDistance - dist) / maxDistance) * repelForce;
-          p.vx += (dx / dist) * force;
-          p.vy += (dy / dist) * force;
-        }
-      }
-      p.x += p.vx;
-      p.y += p.vy;
-      p.vx *= friction;
-      p.vy *= friction;
-      // Keep the particles in perpetual motion with a stronger random drift
-      p.vx += (Math.random() - 0.5) * 0.5;
-      p.vy += (Math.random() - 0.5) * 0.5;
-      if(p.x > canvas.width) p.x = 0;
-      if(p.x < 0) p.x = canvas.width;
-      if(p.y > canvas.height) p.y = 0;
-      if(p.y < 0) p.y = canvas.height;
-      ctx.beginPath();
-      ctx.arc(p.x,p.y,p.size,0,Math.PI*2);
-      ctx.fillStyle = 'rgba(255,255,255,0.4)';
-      ctx.fill();
-    }
-    requestAnimationFrame(update);
-  }
-  update();
-});
+<script type="module">
+  import { initSystemPage } from '/static/js/system.js';
+  initSystemPage();
 </script>
 </body>
 </html>

@@ -61,10 +61,10 @@ func (s *RolloutService) Create(ctx context.Context, in domain.CreateRolloutInpu
 	return r, s.Rollouts.CreateRollout(ctx, r)
 }
 
-func (s *RolloutService) Start(ctx context.Context, id string) error {
+func (s *RolloutService) Start(ctx context.Context, id string) (context.CancelFunc, error) {
 	ro, err := s.Rollouts.GetRollout(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	opt := s.DefaultOpts
 	if ro.PolicyID != "" && s.Policies != nil {
@@ -77,16 +77,17 @@ func (s *RolloutService) Start(ctx context.Context, id string) error {
 			opt.AbortOnZeroEligible = p.AbortOnZeroEligible
 		}
 	}
+	runCtx, cancel := context.WithCancel(ctx)
 	go func() {
-		_ = s.Sched.Start(context.Background(), ro, opt)
+		_ = s.Sched.Start(runCtx, ro, opt)
 	}()
-	return nil
+	return cancel, nil
 }
 
-func (s *RolloutService) Retry(ctx context.Context, id string) (domain.Rollout, error) {
+func (s *RolloutService) Retry(ctx context.Context, id string) (domain.Rollout, context.CancelFunc, error) {
 	old, err := s.Rollouts.GetRollout(ctx, id)
 	if err != nil {
-		return domain.Rollout{}, err
+		return domain.Rollout{}, nil, err
 	}
 	newID := s.IDGen.NewID("ro")
 	rec := domain.Rollout{
@@ -101,9 +102,10 @@ func (s *RolloutService) Retry(ctx context.Context, id string) (domain.Rollout, 
 		PolicyID:  old.PolicyID,
 	}
 	if err := s.Rollouts.CreateRollout(ctx, rec); err != nil {
-		return domain.Rollout{}, err
+		return domain.Rollout{}, nil, err
 	}
-	return rec, nil
+	c, err := s.Start(ctx, rec.ID)
+	return rec, c, err
 }
 
 func (s *RolloutService) Abort(ctx context.Context, id string) error {

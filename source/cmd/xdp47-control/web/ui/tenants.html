@@ -36,10 +36,7 @@
   .btn.secondary{background:#334155;color:#e6e6e6}
   .spacer{flex:1}
   .nowrap{white-space:nowrap}
-  /* a pill for scopes */
   .pill{display:inline-block;background:#2a2f3a;color:#cbd5e1;border:1px solid var(--line);padding:2px 8px;border-radius:999px;font-size:12px;margin-right:4px}
-
-  /* particle canvas */
   #particle-canvas{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:0}
 </style>
 </head>
@@ -59,7 +56,6 @@
     <a class="btn" href="/ui/system">System</a>
   </div>
 
-  <!-- Create tenant -->
   <div class="card">
     <b style="display:block;margin-bottom:6px">Create tenant</b>
     <div class="row full">
@@ -71,7 +67,6 @@
     </div>
   </div>
 
-  <!-- Tenant list -->
   <div class="card" style="margin-top:14px">
     <b style="display:block;margin-bottom:6px">Tenants</b>
     <table>
@@ -82,7 +77,6 @@
     </table>
   </div>
 
-  <!-- Create token -->
   <div class="card" style="margin-top:14px">
     <b style="display:block;margin-bottom:6px">Create API token</b>
     <div class="row">
@@ -99,10 +93,8 @@
     </div>
   </div>
 
-  <!-- Token list -->
   <div class="card" style="margin-top:14px">
     <b style="display:block;margin-bottom:6px">API tokens</b>
-    <!-- filter row: select tenant -->
     <div class="row full">
       <label style="gap:4px;align-items:center">
         Filter by tenant:
@@ -122,224 +114,9 @@
   <div id="toast" class="toast"></div>
 </div>
 
-<script>
-  var $toast = document.getElementById('toast');
-  function toast(msg){
-    $toast.textContent = msg;
-    $toast.classList.add('show');
-    setTimeout(()=>{$toast.classList.remove('show');}, 1800);
-  }
-  function getTok(){ return localStorage.getItem('xdp47_token') || ''; }
-  function authHeaders(){
-    const t = getTok();
-    return t ? { 'Authorization': 'Bearer '+t, 'Content-Type': 'application/json' }
-             : { 'Content-Type': 'application/json' };
-  }
-  function saveTok(){
-    const v = document.getElementById('tok').value.trim();
-    if(v){ localStorage.setItem('xdp47_token', v); toast('Token saved'); }
-    else { localStorage.removeItem('xdp47_token'); toast('Token cleared'); }
-  }
-
-  async function createTenant(){
-    const name = document.getElementById('tenantName').value.trim();
-    if(!name){ toast('name required'); return; }
-    const id = 'tenant-' + Date.now();
-    const body = JSON.stringify({ id, name });
-    const btn = document.getElementById('btnCreateTenant');
-    try{
-      btn.disabled = true; btn.textContent = 'Creating…';
-      const res = await fetch('/api/tenants', { method:'POST', headers: authHeaders(), body });
-      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
-      toast('Tenant created');
-      document.getElementById('tenantName').value = '';
-      await loadTenants();
-      await loadTenantOptions();
-      await loadTokens();
-    }catch(e){ toast('Error: '+e.message); }
-    finally{ btn.disabled = false; btn.textContent = 'Create'; }
-  }
-
-  async function createToken(){
-    const tenant = document.getElementById('tokenTenant').value.trim();
-    const name = document.getElementById('tokenName').value.trim();
-    const scopesStr = document.getElementById('tokenScopes').value.trim();
-    const scopes = scopesStr ? scopesStr.split(/[,\s]+/).filter(Boolean) : [];
-    if(!tenant || !name){ toast('tenant and name are required'); return; }
-    const id = 'tok-' + Date.now();
-    const body = JSON.stringify({ id, tenant, name, scopes });
-    const btn = document.getElementById('btnCreateToken');
-    try{
-      btn.disabled = true; btn.textContent = 'Creating…';
-      const res = await fetch('/api/tokens', { method:'POST', headers: authHeaders(), body });
-      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
-      toast('Token created');
-      document.getElementById('tokenName').value = '';
-      document.getElementById('tokenScopes').value = '';
-      await loadTokens();
-    }catch(e){ toast('Error: '+e.message); }
-    finally{ btn.disabled = false; btn.textContent = 'Create'; }
-  }
-
-  async function loadTenants(){
-    const tbody = document.getElementById('tenantsBody');
-    tbody.innerHTML = '<tr><td colspan="3" style="color:#9aa0a6">Loading…</td></tr>';
-    try{
-      const res = await fetch('/api/tenants');
-      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
-      const arr = await res.json();
-      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.rows) ? arr.rows : []);
-      tbody.innerHTML = list.map(t => (
-        '<tr>'+ 
-        '<td>'+t.id+'</td>'+
-        '<td>'+t.name+'</td>'+
-        '<td>'+new Date(t.created_at).toLocaleString()+'</td>'+
-        '</tr>'
-      )).join('') || '<tr><td colspan="3" style="color:#9aa0a6">No tenants</td></tr>';
-    }catch(e){ tbody.innerHTML = '<tr><td colspan="3" style="color:#f08c7e">Error: '+e.message+'</td></tr>'; }
-  }
-
-  async function loadTenantOptions(){
-    const sel = document.getElementById('tokenTenant');
-    const filterSel = document.getElementById('filterTenant');
-    try{
-      const res = await fetch('/api/tenants');
-      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
-      const arr = await res.json();
-      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.rows) ? arr.rows : []);
-      const opts = ['<option value="">(select tenant)</option>'];
-      const filterOpts = ['<option value="">(all)</option>'];
-      list.forEach(t => {
-        opts.push('<option value="'+t.id+'">'+t.id+'</option>');
-        filterOpts.push('<option value="'+t.id+'">'+t.id+'</option>');
-      });
-      sel.innerHTML = opts.join('');
-      filterSel.innerHTML = filterOpts.join('');
-    }catch(e){ console.error(e); }
-  }
-
-  async function loadTokens(){
-    const tbody = document.getElementById('tokensBody');
-    tbody.innerHTML = '<tr><td colspan="5" style="color:#9aa0a6">Loading…</td></tr>';
-    let url = '/api/tokens';
-    const filter = document.getElementById('filterTenant').value.trim();
-    if(filter) url += '?tenant=' + encodeURIComponent(filter);
-    try{
-      const res = await fetch(url);
-      if(!res.ok) throw new Error((await res.text()) || ('HTTP '+res.status));
-      const arr = await res.json();
-      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.rows) ? arr.rows : []);
-      tbody.innerHTML = list.map(tok => (
-        '<tr>'+
-        '<td>'+tok.id+'</td>'+
-        '<td>'+tok.tenant+'</td>'+
-        '<td>'+tok.name+'</td>'+
-        '<td>'+((tok.scopes||[]).map(s=>'<span class="pill">'+s+'</span>').join('') || '')+'</td>'+
-        '<td>'+new Date(tok.created_at).toLocaleString()+'</td>'+
-        '</tr>'
-      )).join('') || '<tr><td colspan="5" style="color:#9aa0a6">No tokens</td></tr>';
-    }catch(e){ tbody.innerHTML = '<tr><td colspan="5" style="color:#f08c7e">Error: '+e.message+'</td></tr>'; }
-  }
-
-  document.addEventListener('DOMContentLoaded', () => {
-    const t = getTok(); if(t) document.getElementById('tok').value = t;
-    loadTenants();
-    loadTenantOptions();
-    loadTokens();
-  });
-</script>
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-  const canvas = document.getElementById('particle-canvas');
-  const ctx = canvas.getContext('2d');
-  const particles = [];
-  // Reduce the number of particles to lighten the display
-  const numParticles = 120;
-  const maxDistance = 120;
-  // Increase the repulsion force significantly so particles visibly flee from
-  // the cursor; retain moderate friction so they keep moving
-  const repelForce = 5.0;
-  const friction = 0.88;
-  // Separation settings: avoid clustering by pushing particles apart
-  const separationDistance = 100;
-  const separationForce = 0.4;
-  let mouseX = null;
-  let mouseY = null;
-  function resize(){
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-  }
-  resize();
-  window.addEventListener('resize', resize);
-  for(let i=0; i < numParticles; i++){
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      // Give particles a wider initial velocity range for a more energetic feel
-      vx: (Math.random() - 0.5) * 2.0,
-      vy: (Math.random() - 0.5) * 2.0,
-      // Further reduce particle size for a lighter visual effect
-      size: 0.5 + Math.random() * 0.5
-    });
-  }
-  // Listen for mouse movements on the window because the canvas has pointer-events:none
-  window.addEventListener('mousemove', e => {
-    const rect = canvas.getBoundingClientRect();
-    mouseX = e.clientX - rect.left;
-    mouseY = e.clientY - rect.top;
-  });
-  window.addEventListener('mouseout', () => { mouseX = null; mouseY = null; });
-  function update(){
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    // Separation repulsion: push particles away from each other if they're too close
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      for (let j = 0; j < particles.length; j++) {
-        if (i === j) continue;
-        const q = particles[j];
-        const dx2 = p.x - q.x;
-        const dy2 = p.y - q.y;
-        const dist2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
-        if (dist2 > 0 && dist2 < separationDistance) {
-          const force2 = (separationDistance - dist2) / separationDistance * separationForce;
-          p.vx += (dx2 / dist2) * force2;
-          p.vy += (dy2 / dist2) * force2;
-        }
-      }
-    }
-    for(const p of particles){
-      if(mouseX !== null && mouseY !== null){
-        const dx = p.x - mouseX;
-        const dy = p.y - mouseY;
-        const dist = Math.sqrt(dx*dx + dy*dy);
-        if(dist < maxDistance && dist > 0){
-        // Use a distance-weighted, normalized repulsion force so dust particles
-        // accelerate away from the cursor when close, producing a dramatic effect.
-        const force = Math.max(0, (maxDistance - dist) / maxDistance) * repelForce;
-          p.vx += (dx / dist) * force;
-          p.vy += (dy / dist) * force;
-        }
-      }
-      p.x += p.vx;
-      p.y += p.vy;
-      p.vx *= friction;
-      p.vy *= friction;
-      // Apply a random drift so particles never fully stop moving
-      p.vx += (Math.random() - 0.5) * 0.5;
-      p.vy += (Math.random() - 0.5) * 0.5;
-      if(p.x > canvas.width) p.x = 0;
-      if(p.x < 0) p.x = canvas.width;
-      if(p.y > canvas.height) p.y = 0;
-      if(p.y < 0) p.y = canvas.height;
-      ctx.beginPath();
-      ctx.arc(p.x,p.y,p.size,0,Math.PI*2);
-      ctx.fillStyle = 'rgba(255,255,255,0.4)';
-      ctx.fill();
-    }
-    requestAnimationFrame(update);
-  }
-  update();
-});
+<script type="module">
+  import { initTenantsPage } from '/static/js/tenants.js';
+  initTenantsPage();
 </script>
 </body>
 </html>

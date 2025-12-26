@@ -2,11 +2,9 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"time"
 
-	xdb "github.com/example/xdp47/internal/db"
+	domain "github.com/example/xdp47/internal/domain"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -19,12 +17,7 @@ func listArtifacts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Expires", "0")
-	if store == nil || !store.Enabled {
-		// in memory mode artifacts are not persisted; return empty list
-		_, _ = w.Write([]byte("[]"))
-		return
-	}
-	rows, err := store.ListArtifacts(r.Context(), tenant)
+	rows, err := application.Artifacts.List(r.Context(), tenant)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -44,11 +37,7 @@ func getArtifact(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing id", http.StatusBadRequest)
 		return
 	}
-	if store == nil || !store.Enabled {
-		http.Error(w, "store disabled", http.StatusServiceUnavailable)
-		return
-	}
-	art, err := store.GetArtifact(r.Context(), id)
+	art, err := application.Artifacts.Get(r.Context(), id)
 	if err != nil {
 		// propagate underlying error as 404; database will return no rows
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -62,40 +51,13 @@ func getArtifact(w http.ResponseWriter, r *http.Request) {
 // metadata. A generated ID and timestamp are populated server-side. The
 // resulting artifact is returned with a 201 status on success.
 func createArtifact(w http.ResponseWriter, r *http.Request) {
-	if store == nil || !store.Enabled {
-		http.Error(w, "store disabled", http.StatusServiceUnavailable)
-		return
-	}
-	var req struct {
-		Tenant    string                 `json:"tenant"`
-		URI       string                 `json:"uri"`
-		Type      string                 `json:"type"`
-		Version   string                 `json:"version"`
-		SHA256    string                 `json:"sha256"`
-		Signature string                 `json:"signature"`
-		Metadata  map[string]interface{} `json:"metadata"`
-	}
+	var req domain.CreateArtifactInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Tenant == "" || req.URI == "" || req.SHA256 == "" {
-		http.Error(w, "tenant, uri and sha256 required", http.StatusBadRequest)
-		return
-	}
-	// generate a unique identifier with a timestamp prefix
-	a := xdb.Artifact{
-		ID:        fmt.Sprintf("art-%d", time.Now().UnixNano()),
-		Tenant:    req.Tenant,
-		URI:       req.URI,
-		Type:      req.Type,
-		Version:   req.Version,
-		SHA256:    req.SHA256,
-		Signature: req.Signature,
-		Metadata:  req.Metadata,
-		CreatedAt: time.Now().UTC(),
-	}
-	if err := store.CreateArtifact(r.Context(), a); err != nil {
+	a, err := application.Artifacts.Create(r.Context(), req)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
