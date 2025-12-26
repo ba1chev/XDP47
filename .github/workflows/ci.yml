@@ -76,6 +76,9 @@ jobs:
       - name: Build agent image
         run: |
           docker build -f source/docker/agent/Dockerfile -t ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }} source
+      - name: Build demo app image
+        run: |
+          docker build -f source/docker/app/Dockerfile -t ${{ steps.repo.outputs.repo }}-demoapp:${{ github.sha }} source
       - name: Trivy scan (control)
         uses: aquasecurity/trivy-action@0.24.0
         with:
@@ -92,8 +95,17 @@ jobs:
           exit-code: "1"
           ignore-unfixed: true
           scanners: vuln
+      - name: Trivy scan (demo app)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ steps.repo.outputs.repo }}-demoapp:${{ github.sha }}
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+          scanners: vuln
       - name: Push images
         if: github.ref == 'refs/heads/main'
         run: |
           docker push ${{ steps.repo.outputs.repo }}-control:${{ github.sha }}
           docker push ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }}
+          docker push ${{ steps.repo.outputs.repo }}-demoapp:${{ github.sha }}

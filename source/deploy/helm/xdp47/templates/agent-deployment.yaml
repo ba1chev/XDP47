@@ -31,10 +31,29 @@ spec:
               value: {{ .Values.agent.env.agentToken | quote }}
             - name: XDP47_STATE_DIR
               value: {{ .Values.agent.env.stateDir | quote }}
+            {{- if .Values.agent.env.metricsURL }}
+            - name: XDP47_METRICS_URL
+              value: {{ .Values.agent.env.metricsURL | quote }}
+            {{- end }}
           volumeMounts:
             - name: state
               mountPath: {{ .Values.agent.env.stateDir | quote }}
           resources: {{- toYaml .Values.agent.resources | nindent 12 }}
+        {{- if .Values.demoApp.enabled }}
+        - name: demoapp
+          image: {{ .Values.demoApp.image | quote }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: APP_STATE_DIR
+              value: {{ .Values.agent.env.stateDir | quote }}
+          ports:
+            - containerPort: 9090
+              name: demoapp
+          volumeMounts:
+            - name: state
+              mountPath: {{ .Values.agent.env.stateDir | quote }}
+          resources: {{- toYaml .Values.demoApp.resources | nindent 12 }}
+        {{- end }}
       volumes:
         - name: state
           emptyDir: {}

@@ -6,11 +6,12 @@
 - Workflow location: `.github/workflows/ci.yml`
 - gosec excludes G404 (non-crypto rand) by config; for real randomness replace with crypto/rand
 - CD workflow (helm upgrade/install) with kubeconfig secret: `.github/workflows/cd.yml`
-- Jenkins alternative pipeline provided in `Jenkinsfile` (stages: lint/test, SAST, build, scan, push, deploy)
+- Jenkins alternative pipeline provided in `Jenkinsfile` (stages: lint/test, SAST, build, scan, push, deploy). Demo app image is built/scanned/pushed as `${IMAGE_REPO}-demoapp`; Helm chart does not deploy it (used only for local demos).
 
 ## Helm chart
 - Chart path: `source/deploy/helm/xdp47`
 - Components: control Deployment/Service, optional agent Deployment, optional Ingress, optional Postgres (enabled by default in values)
+- Demo app sidecar (demoApp.enabled) can be added to the agent pod for demo metrics; defaults to disabled.
 - Configure values (examples):
   - `control.env.dbURL=postgres://user:pass@host:5432/db?sslmode=disable`
   - `control.env.agentToken=...`

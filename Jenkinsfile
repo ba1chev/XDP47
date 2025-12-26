@@ -26,6 +26,7 @@ pipeline {
         sh """
           docker build -f ${WORKDIR}/docker/control/Dockerfile -t ${IMAGE_REPO}-control:${env.BUILD_NUMBER} ${WORKDIR}
           docker build -f ${WORKDIR}/docker/agent/Dockerfile   -t ${IMAGE_REPO}-agent:${env.BUILD_NUMBER} ${WORKDIR}
+          docker build -f ${WORKDIR}/docker/app/Dockerfile     -t ${IMAGE_REPO}-demoapp:${env.BUILD_NUMBER} ${WORKDIR}
         """
       }
     }
@@ -34,6 +35,7 @@ pipeline {
         sh """
           trivy image --exit-code 1 --severity CRITICAL,HIGH ${IMAGE_REPO}-control:${env.BUILD_NUMBER}
           trivy image --exit-code 1 --severity CRITICAL,HIGH ${IMAGE_REPO}-agent:${env.BUILD_NUMBER}
+          trivy image --exit-code 1 --severity CRITICAL,HIGH ${IMAGE_REPO}-demoapp:${env.BUILD_NUMBER}
         """
       }
     }
@@ -43,6 +45,7 @@ pipeline {
         sh """
           docker push ${IMAGE_REPO}-control:${env.BUILD_NUMBER}
           docker push ${IMAGE_REPO}-agent:${env.BUILD_NUMBER}
+          docker push ${IMAGE_REPO}-demoapp:${env.BUILD_NUMBER}
         """
       }
     }
