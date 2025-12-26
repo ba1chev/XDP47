@@ -77,7 +77,8 @@ func (s *RolloutService) Start(ctx context.Context, id string) (context.CancelFu
 			opt.AbortOnZeroEligible = p.AbortOnZeroEligible
 		}
 	}
-	runCtx, cancel := context.WithCancel(ctx)
+	// Use background context so request cancellation does not stop the scheduler.
+	runCtx, cancel := context.WithCancel(context.Background())
 	go func() {
 		_ = s.Sched.Start(runCtx, ro, opt)
 	}()
