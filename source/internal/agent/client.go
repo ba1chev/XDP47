@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 )
@@ -13,6 +14,9 @@ import (
 type ControlClient interface {
 	Claim(ctx context.Context, tenant string, labels map[string]string) (string, error)
 	Heartbeat(ctx context.Context, deviceID string, hb HeartbeatPayload) error
+	GetDevice(ctx context.Context, deviceID string) (Device, error)
+	GetArtifact(ctx context.Context, id string) (Artifact, error)
+	Download(ctx context.Context, url string) ([]byte, error)
 }
 
 type HTTPClient struct {
@@ -56,11 +60,11 @@ func (c *HTTPClient) Claim(ctx context.Context, tenant string, labels map[string
 }
 
 type HeartbeatPayload struct {
-	TS    string                 `json:"ts"`
-	CPU   float64                `json:"cpu"`
-	MEM   float64                `json:"mem"`
-	Stat  string                 `json:"status"`
-	Tags  map[string]interface{} `json:"tags"`
+	TS   string                 `json:"ts"`
+	CPU  float64                `json:"cpu"`
+	MEM  float64                `json:"mem"`
+	Stat string                 `json:"status"`
+	Tags map[string]interface{} `json:"tags"`
 }
 
 func (c *HTTPClient) Heartbeat(ctx context.Context, deviceID string, hb HeartbeatPayload) error {
@@ -77,6 +81,78 @@ func (c *HTTPClient) Heartbeat(ctx context.Context, deviceID string, hb Heartbea
 		return fmt.Errorf("heartbeat failed: HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+type Device struct {
+	ID      string            `json:"id"`
+	Tenant  string            `json:"tenant"`
+	Version string            `json:"version"`
+	Channel string            `json:"channel"`
+	Labels  map[string]string `json:"labels"`
+}
+
+func (c *HTTPClient) GetDevice(ctx context.Context, deviceID string) (Device, error) {
+	var zero Device
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/devices", nil)
+	res, err := c.client.Do(req)
+	if err != nil {
+		return zero, fmt.Errorf("list devices: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return zero, fmt.Errorf("list devices: HTTP %d", res.StatusCode)
+	}
+	var arr []Device
+	if err := json.NewDecoder(res.Body).Decode(&arr); err != nil {
+		return zero, err
+	}
+	for _, d := range arr {
+		if d.ID == deviceID {
+			return d, nil
+		}
+	}
+	return zero, fmt.Errorf("device not found")
+}
+
+type Artifact struct {
+	ID        string                 `json:"id"`
+	Tenant    string                 `json:"tenant"`
+	URI       string                 `json:"uri"`
+	Type      string                 `json:"type"`
+	Version   string                 `json:"version"`
+	SHA256    string                 `json:"sha256"`
+	Signature string                 `json:"signature"`
+	Metadata  map[string]interface{} `json:"metadata"`
+}
+
+func (c *HTTPClient) GetArtifact(ctx context.Context, id string) (Artifact, error) {
+	var a Artifact
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/artifacts/"+id, nil)
+	res, err := c.client.Do(req)
+	if err != nil {
+		return a, fmt.Errorf("get artifact: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return a, fmt.Errorf("get artifact: HTTP %d", res.StatusCode)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&a); err != nil {
+		return a, err
+	}
+	return a, nil
+}
+
+func (c *HTTPClient) Download(ctx context.Context, url string) ([]byte, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	res, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download %s: %w", url, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, fmt.Errorf("download %s: HTTP %d", url, res.StatusCode)
+	}
+	return io.ReadAll(res.Body)
 }
 
 func (c *HTTPClient) addAuth(req *http.Request) {
