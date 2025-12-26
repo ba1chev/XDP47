@@ -1,24 +1,19 @@
 ## Quick start (run from repo root so `.env` is loaded)
 
-### One-time build (control + agents + demo apps)
+### One-time build (control + 5 agents + 5 demo apps)
 ```sh
 docker compose -f source/docker/docker-compose.dev.yml build --no-cache
 ```
 
 ### Full start (control plane, Postgres, 5 agents + 5 demo apps)
-1) Bring down any previous stack (dev + sim):
+1) Bring down any previous stack:
 ```sh
-docker compose -f source/docker/docker-compose.dev.yml -f source/docker/docker-compose.sim.yml down
+docker compose -f source/docker/docker-compose.dev.yml down
 ```
-2) Start the core stack (control + db + 2 agents + 2 demo apps):
+2) Start everything:
 ```sh
 docker compose -f source/docker/docker-compose.dev.yml up -d
 ```
-3) Start extra agents/apps (from sim compose) and scale to 5:
-```sh
-docker compose -f source/docker/docker-compose.sim.yml up -d --scale agent=5 --scale app=5
-```
-This yields 5 agent/app pairs total (2 from dev + 3 more from sim to reach 5).
 
 ### Stop / down
 ```sh
@@ -44,8 +39,14 @@ docker compose -f source/docker/docker-compose.dev.yml ps
 docker compose -f source/docker/docker-compose.dev.yml logs -f control
 docker compose -f source/docker/docker-compose.dev.yml logs -f agent1
 docker compose -f source/docker/docker-compose.dev.yml logs -f agent2
+docker compose -f source/docker/docker-compose.dev.yml logs -f agent3
+docker compose -f source/docker/docker-compose.dev.yml logs -f agent4
+docker compose -f source/docker/docker-compose.dev.yml logs -f agent5
 docker compose -f source/docker/docker-compose.dev.yml logs -f app1
 docker compose -f source/docker/docker-compose.dev.yml logs -f app2
+docker compose -f source/docker/docker-compose.dev.yml logs -f app3
+docker compose -f source/docker/docker-compose.dev.yml logs -f app4
+docker compose -f source/docker/docker-compose.dev.yml logs -f app5
 ```
 
 ### URLs
@@ -62,5 +63,5 @@ docker compose -f source/docker/docker-compose.dev.yml logs -f app2
 ### Notes
 
 - The demo agents auto-register, heartbeat, and now read metrics from co-located demo apps (`app1`/`app2`) via `XDP47_METRICS_URL`.  
-- Rollout "apply" is simulated: agent downloads the artifact, verifies SHA (if set), and writes it to the shared volume (`/var/lib/xdp47`). The demo app reads `applied_version` from the same volume to report versioned metrics.
+- Rollout "apply" is simulated: agents download the artifact, verify SHA (if set), and write it to the shared volume (`/var/lib/xdp47`). Each demo app reads `applied_version` from its own volume to report versioned metrics.
 - The control plane uses the bundled Postgres service in this dev setup. For a clean slate, run `down` then `up -d`; for production, point to an external Postgres.

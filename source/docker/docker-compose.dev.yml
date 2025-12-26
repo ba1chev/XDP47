@@ -39,8 +39,8 @@ services:
       dockerfile: docker/agent/Dockerfile
     environment:
       XDP47_CONTROL_URL: "http://control:8080"
-      XDP47_TENANT: "demo-tenant"
-      XDP47_DEVICE_LABELS: "store=sofia-01,role=kiosk,track=canary-only"
+      XDP47_TENANT: "alpha"
+      XDP47_DEVICE_LABELS: "store=sofia-01,role=kiosk,track=canary"
       XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
       XDP47_METRICS_URL: "http://app1:9090/metrics"
     depends_on:
@@ -66,8 +66,8 @@ services:
       dockerfile: docker/agent/Dockerfile
     environment:
       XDP47_CONTROL_URL: "http://control:8080"
-      XDP47_TENANT: "demo-tenant"
-      XDP47_DEVICE_LABELS: "store=sofia-02,role=kiosk"
+      XDP47_TENANT: "alpha"
+      XDP47_DEVICE_LABELS: "store=sofia-02,role=kiosk,track=prod"
       XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
       XDP47_METRICS_URL: "http://app2:9090/metrics"
     depends_on:
@@ -87,7 +87,91 @@ services:
     volumes:
       - xdp47_agent2:/var/lib/xdp47
 
+  agent3:
+    build:
+      context: ..
+      dockerfile: docker/agent/Dockerfile
+    environment:
+      XDP47_CONTROL_URL: "http://control:8080"
+      XDP47_TENANT: "alpha"
+      XDP47_DEVICE_LABELS: "store=varna-01,role=pos,track=canary"
+      XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
+      XDP47_METRICS_URL: "http://app3:9090/metrics"
+    depends_on:
+      - control
+      - app3
+    volumes:
+      - xdp47_agent3:/var/lib/xdp47
+
+  app3:
+    build:
+      context: ..
+      dockerfile: docker/app/Dockerfile
+    environment:
+      APP_STATE_DIR: /var/lib/xdp47
+    depends_on:
+      - control
+    volumes:
+      - xdp47_agent3:/var/lib/xdp47
+
+  agent4:
+    build:
+      context: ..
+      dockerfile: docker/agent/Dockerfile
+    environment:
+      XDP47_CONTROL_URL: "http://control:8080"
+      XDP47_TENANT: "beta"
+      XDP47_DEVICE_LABELS: "store=plovdiv-01,role=pos,track=prod"
+      XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
+      XDP47_METRICS_URL: "http://app4:9090/metrics"
+    depends_on:
+      - control
+      - app4
+    volumes:
+      - xdp47_agent4:/var/lib/xdp47
+
+  app4:
+    build:
+      context: ..
+      dockerfile: docker/app/Dockerfile
+    environment:
+      APP_STATE_DIR: /var/lib/xdp47
+    depends_on:
+      - control
+    volumes:
+      - xdp47_agent4:/var/lib/xdp47
+
+  agent5:
+    build:
+      context: ..
+      dockerfile: docker/agent/Dockerfile
+    environment:
+      XDP47_CONTROL_URL: "http://control:8080"
+      XDP47_TENANT: "beta"
+      XDP47_DEVICE_LABELS: "store=sofia-02,role=display,track=canary"
+      XDP47_AGENT_TOKEN: ${XDP47_AGENT_TOKEN:-devtoken123}
+      XDP47_METRICS_URL: "http://app5:9090/metrics"
+    depends_on:
+      - control
+      - app5
+    volumes:
+      - xdp47_agent5:/var/lib/xdp47
+
+  app5:
+    build:
+      context: ..
+      dockerfile: docker/app/Dockerfile
+    environment:
+      APP_STATE_DIR: /var/lib/xdp47
+    depends_on:
+      - control
+    volumes:
+      - xdp47_agent5:/var/lib/xdp47
+
 volumes:
   pgdata:
   xdp47_agent1:                       
-  xdp47_agent2:  
+  xdp47_agent2:
+  xdp47_agent3:
+  xdp47_agent4:
+  xdp47_agent5:
