@@ -24,6 +24,7 @@ Install:
 helm upgrade --install xdp47 source/deploy/helm/xdp47 \
   --set control.image=ghcr.io/your-org/xdp47-control:TAG \
   --set agent.image=ghcr.io/your-org/xdp47-agent:TAG \
+  --set agent.replicaCount=5 \
   --set control.env.dbURL=... \
   --set control.env.agentToken=... \
   --set agent.env.agentToken=...
@@ -44,6 +45,7 @@ docker build -f source/docker/agent/Dockerfile   -t xdp47-agent:dev source
 helm upgrade --install xdp47 source/deploy/helm/xdp47 \
   --set control.image=xdp47-control:dev \
   --set agent.image=xdp47-agent:dev \
+  --set agent.replicaCount=5 \
   --set control.env.agentToken=devtoken123 \
   --set agent.env.agentToken=devtoken123 \
   --set agent.env.controlURL=http://xdp47-xdp47-control:8080
