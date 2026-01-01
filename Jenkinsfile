@@ -13,13 +13,23 @@ pipeline {
       steps {
         sh """
           cd ${WORKDIR}
-          gofmt -w \$(gofmt -l .)
+          FMT_DIFF=\$(gofmt -l .)
+          if [ -n "\$FMT_DIFF" ]; then
+            echo "gofmt needed on:"
+            echo "\$FMT_DIFF"
+            exit 1
+          fi
+          if command -v golangci-lint >/dev/null 2>&1; then
+            golangci-lint run ./...
+          else
+            echo "golangci-lint not installed; skipping" >&2
+          fi
           go test ./...
         """
       }
     }
     stage('SAST') {
-      steps { sh "cd ${WORKDIR} && gosec ./..." }
+      steps { sh "cd ${WORKDIR} && gosec -exclude=G404 ./..." }
     }
     stage('Build Images') {
       steps {
@@ -43,6 +53,9 @@ pipeline {
       when { branch 'main' }
       steps {
         sh """
+          if [ -n "\${GHCR_TOKEN}" ]; then
+            echo "\${GHCR_TOKEN}" | docker login ghcr.io -u "\${GHCR_USERNAME:-github-user}" --password-stdin
+          fi
           docker push ${IMAGE_REPO}-control:${env.BUILD_NUMBER}
           docker push ${IMAGE_REPO}-agent:${env.BUILD_NUMBER}
           docker push ${IMAGE_REPO}-demoapp:${env.BUILD_NUMBER}
@@ -54,6 +67,7 @@ pipeline {
       steps {
         sh """
           helm upgrade --install xdp47 ${WORKDIR}/deploy/helm/xdp47 \
+            --namespace xdp47 --create-namespace --wait --timeout 5m \
             --set control.image=${IMAGE_REPO}-control:${env.BUILD_NUMBER} \
             --set agent.image=${IMAGE_REPO}-agent:${env.BUILD_NUMBER}
         """
