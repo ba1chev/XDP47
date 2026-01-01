@@ -36,13 +36,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 	}
 	if deviceID == "" {
-		id, err := a.client.Claim(ctx, a.cfg.Tenant, a.cfg.Labels)
+		id, err := a.claimWithRetry(ctx)
 		if err != nil {
 			return err
 		}
 		deviceID = id
-		_ = a.state.Save(deviceID)
-		log.Printf("claimed device_id=%s", deviceID)
 	}
 
 	if v, err := a.state.LoadAppliedVersion(); err == nil {
@@ -78,6 +76,30 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 			if err := a.applyIfNeeded(ctx, deviceID); err != nil {
 				log.Printf("apply check error: %v", err)
+			}
+		}
+	}
+}
+
+func (a *Agent) claimWithRetry(ctx context.Context) (string, error) {
+	backoff := 3 * time.Second
+	for {
+		id, err := a.client.Claim(ctx, a.cfg.Tenant, a.cfg.Labels)
+		if err == nil {
+			_ = a.state.Save(id)
+			log.Printf("claimed device_id=%s", id)
+			return id, nil
+		}
+		log.Printf("claim error (will retry): %v", err)
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(backoff):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
 			}
 		}
 	}
