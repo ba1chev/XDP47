@@ -122,6 +122,8 @@ func main() {
 	r.Get("/ui/policies", uiPolicies)
 	// serve tenants UI page
 	r.Get("/ui/tenants", uiTenants)
+	// serve artifacts UI page
+	r.Get("/ui/artifacts", uiArtifacts)
 
 	log.Printf("xdp47-control listening on %s", addr)
 	srv := &http.Server{

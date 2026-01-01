@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XDP47 • Artifacts</title>
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/artifacts.css">
+</head>
+<body>
+<canvas id="particle-canvas"></canvas>
+<div class="wrap">
+  <h1>Artifacts</h1>
+  <p class="sub">Create and list rollout artifacts</p>
+
+  <div class="topbar">
+    <input id="tok" placeholder="Bearer token" style="flex:1" class="nowrap">
+    <button class="ghost" onclick="saveTok()">Save token</button>
+    <span class="spacer"></span>
+    <a class="btn secondary" href="/ui/devices">Devices</a>
+    <a class="btn secondary" href="/ui/rollouts">Rollouts</a>
+    <a class="btn secondary" href="/ui/policies">Policies</a>
+    <a class="btn secondary" href="/ui/tenants">Tenants</a>
+    <a class="btn" href="/ui/system">System</a>
+  </div>
+
+  <div class="card">
+    <b style="display:block;margin-bottom:6px">Create artifact</b>
+    <div class="row">
+      <input id="tenant" placeholder="tenant" value="demo-tenant" title="Tenant (required)">
+      <input id="uri" placeholder="uri (https://…)" title="Artifact URI (required)">
+      <input id="sha" placeholder="sha256" title="SHA256 (required)">
+    </div>
+    <div class="row">
+      <input id="type" placeholder="type (e.g., tarball, image)" title="Type (optional)">
+      <input id="version" placeholder="version (e.g., v1.2.3)" title="Version (optional)">
+      <input id="signature" placeholder="signature (optional)" title="Signature (optional)">
+    </div>
+    <div class="row">
+      <textarea id="metadata" rows="2" placeholder='metadata (JSON, optional)'></textarea>
+    </div>
+    <div class="actions">
+      <button id="btnCreate" onclick="createArtifact()">Create</button>
+      <button class="ghost" onclick="load()">Refresh</button>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th><th>Tenant</th><th>Version</th><th>Type</th><th>URI</th><th>SHA256</th><th>Created</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"><tr><td colspan="7" style="color:#9aa0a6">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div id="toast" class="toast"></div>
+</div>
+
+<script type="module">
+  import { initArtifactsPage } from '/static/js/artifacts.js';
+  initArtifactsPage();
+</script>
+</body>
+</html>
