@@ -15,6 +15,15 @@ XDP47 is a lightweight control plane + agent system for staged software updates 
 4) **Start** rollout: scheduler groups devices into waves; agents pull/apply the artifact.  
 5) Observe status/wave history via UI or `/api/rollouts/{id}/runs`; abort/retry as needed.
 
+## UI usage (quick tour)
+- Tokens: pages for rollouts/policies/tenants/artifacts have a “Bearer token” box. Dev token `devtoken123` has full access; otherwise use a scoped token from `/ui/tenants` (e.g., `rollouts:write`, `artifacts:write`, `policies:write`).
+- Devices: `/ui/devices` (live list, auto-refresh). No token needed for GET.
+- Artifacts: `/ui/artifacts` (create/list artifacts; needs `artifacts:write` for POST). Required fields: tenant, URI, SHA256; optional: type, version, signature, metadata (JSON).
+- Rollouts: `/ui/rollouts` (create/start/retry/abort rollouts; needs `rollouts:write`). Fields: tenant, artifact ID, channel, waves, optional policy, selector (key=value per line or comma-separated).
+- Policies: `/ui/policies` (create/list policies; needs `policies:write`).
+- Tenants & tokens: `/ui/tenants` (create tenant; create API tokens with scopes; needs `tenants:write` / `tokens:write`).
+- System: `/ui/system` (runtime metrics from control pod; no token).
+
 ## Demo stack (docker-compose)
 Starts control + Postgres + 5 agents + 5 demo apps sharing volumes for state/metrics:
 ```bash
