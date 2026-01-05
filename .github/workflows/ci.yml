@@ -154,12 +154,28 @@ jobs:
     needs: [build-scan]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.14.4
+      - name: Configure kubeconfig (minikube or remote)
+        if: env.KUBECONFIG_B64 != ''
+        run: |
+          mkdir -p ~/.kube
+          echo "${KUBECONFIG_B64}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
       - name: Helm upgrade/install
+        if: env.KUBECONFIG_B64 != ''
         run: |
           repo="ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')/xdp47"
           helm upgrade --install xdp47 source/deploy/helm/xdp47 \
             --namespace xdp47 --create-namespace --wait --timeout 5m \
             --set control.image=${repo}-control:${GITHUB_SHA} \
             --set agent.image=${repo}-agent:${GITHUB_SHA}
+      - name: Skip deploy (no kubeconfig secret)
+        if: env.KUBECONFIG_B64 == ''
+        run: echo "KUBECONFIG_B64 not set; skipping deploy."
