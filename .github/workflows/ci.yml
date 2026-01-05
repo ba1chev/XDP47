@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   security-events: write
+  packages: write
 
 env:
   GO_VERSION: "1.23"
@@ -15,7 +16,53 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  lint-test:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: go env
+        run: go env
+      - name: go test
+        working-directory: ${{ env.WORKDIR }}
+        env:
+          GOCACHE: ${{ github.workspace }}/.gocache
+        run: go test ./...
+
+  code-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: gofmt
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "$out"
+            exit 1
+          fi
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.60.1
+          working-directory: ${{ env.WORKDIR }}
+          args: --timeout=5m
+      - name: gosec (SAST)
+        working-directory: ${{ env.WORKDIR }}
+        env:
+          GOSEC_EXCLUDE: G404
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
+          "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
+
+  migrations:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -31,39 +78,12 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-      - name: go env
-        run: go env
-      - name: gofmt
-        working-directory: ${{ env.WORKDIR }}
-        run: |
-          out=$(gofmt -l .)
-          if [ -n "$out" ]; then
-            echo "$out"
-            exit 1
-          fi
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
-        with:
-          version: v1.60.1
-          working-directory: ${{ env.WORKDIR }}
-          args: --timeout=5m
-      - name: go test
-        working-directory: ${{ env.WORKDIR }}
-        run: go test ./...
-      - name: gosec (SAST)
-        working-directory: ${{ env.WORKDIR }}
-        env:
-          GOSEC_EXCLUDE: G404
-        run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
-          "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
       - name: DB migrations check
         working-directory: ${{ env.WORKDIR }}
         env:
@@ -71,7 +91,7 @@ jobs:
         run: go test ./internal/db -run TestMigrationsApply -count=1
 
   build-scan:
-    needs: lint-test
+    needs: [unit-tests, code-quality, migrations]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -129,3 +149,17 @@ jobs:
           docker push ${{ steps.repo.outputs.repo }}-control:${{ github.sha }}
           docker push ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }}
           docker push ${{ steps.repo.outputs.repo }}-demoapp:${{ github.sha }}
+
+  deploy-helm:
+    needs: [build-scan]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Helm upgrade/install
+        run: |
+          repo="ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')/xdp47"
+          helm upgrade --install xdp47 source/deploy/helm/xdp47 \
+            --namespace xdp47 --create-namespace --wait --timeout 5m \
+            --set control.image=${repo}-control:${GITHUB_SHA} \
+            --set agent.image=${repo}-agent:${GITHUB_SHA}
