@@ -10,7 +10,7 @@
 - Deploy job: runs only on `main`; requires kubeconfig secret `KUBECONFIG_B64` (base64 kubeconfig). If not set, deploy is skipped gracefully. Runner must reach the cluster API (self-hosted if using local minikube).
 
 ## Jenkinsfile
-- Stages: gofmt/lint/test → gosec → build images → Trivy scan → push images on `main` (optional GHCR creds) → Helm deploy to K8s (`deploy/helm/xdp47`).
+- Stages: gofmt/lint/test → gosec → build images → Trivy scan (CRITICAL/HIGH) → push images on `main` (optional GHCR creds) → Helm deploy to K8s (`deploy/helm/xdp47`).
 - Env: `GO_VERSION=1.23`, `WORKDIR=source`, `IMAGE_REPO`.
 - Secrets: `GHCR_TOKEN`/`GHCR_USERNAME` optional for push.
 - Deploy: `helm upgrade --install xdp47 ...` to namespace `xdp47`, waits 5m.

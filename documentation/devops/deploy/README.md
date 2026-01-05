@@ -4,7 +4,7 @@
 - Control plane: `xdp47-control`
 - Agent: `xdp47-agent`
 - Demo app: `xdp47-demoapp`
-- Published to GHCR on `main` via CI (or Jenkins) with tags `<repo>-{control|agent|demoapp}:<sha>`; replace with release tags for prod.
+- Published to GHCR on `main` via CI (or Jenkins) with tags `ghcr.io/<org-or-user-lc>/xdp47-{control|agent|demoapp}:<sha>`; use release tags for prod. Authenticate with `GITHUB_TOKEN` (Actions) or `GHCR_TOKEN` (Jenkins/local).
 
 ## Local/dev stack (Docker Compose)
 - File: `source/docker/docker-compose.dev.yml`
@@ -44,7 +44,7 @@
 - Scheduler knobs: `XDP47_SCHED_INTERVAL`, `XDP47_SCHED_GRACE`, `XDP47_SCHED_REQUIRE_OK`, `XDP47_SCHED_SKIP_OFFLINE`
 
 ## Environment variables (agent)
-- `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS`, `XDP47_AGENT_TOKEN`, `XDP47_METRICS_URL`, `XDP47_STATE_DIR`
+- `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS`, `XDP47_AGENT_TOKEN`, `XDP47_METRICS_URL`, `XDP47_STATE_DIR`, `XDP47_DEVICE_ID` (optional override)
 
 ## Systemd packaging (optional)
-- Units in `packaging/systemd/` for control and agent; install binaries to `/usr/local/bin` and enable services with appropriate env files.
+- Units in `source/packaging/systemd/` for control and agent; install binaries to `/usr/local/bin` and enable services with appropriate env files.

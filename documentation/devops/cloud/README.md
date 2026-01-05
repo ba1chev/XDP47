@@ -6,7 +6,7 @@
 - Auth: use `GITHUB_TOKEN` (Actions) or `GHCR_TOKEN` (Jenkins/locally via `docker login ghcr.io`).
 
 ## Managed Kubernetes
-- Deploy Helm chart to managed clusters (EKS/AKS/GKE or any kubeconfig) using the same `helm upgrade --install` command as in `documentation/deploy/README.md`.
+- Deploy Helm chart to managed clusters (EKS/AKS/GKE or any kubeconfig) using the same `helm upgrade --install` command as in `documentation/devops/deploy/README.md`.
 - Provide cloud load balancer ingress via values: set `control.ingress.enabled=true`, `className`, `hosts`, and TLS settings.
 
 ## Managed Postgres

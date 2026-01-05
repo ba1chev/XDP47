@@ -14,9 +14,9 @@ docker build -f docker/app/Dockerfile     -t xdp47-demoapp:dev .
 ```
 
 ## Compose stack
-- File: `docker/docker-compose.dev.yml`; runs Postgres, control, 5 agents, 5 demo apps with shared volumes.
-- Usage: see `documentation/deploy/README.md` for commands.
+- File: `source/docker/docker-compose.dev.yml`; runs Postgres, control, 5 agents, 5 demo apps with shared volumes.
+- Usage: see `documentation/devops/deploy/README.md` for commands.
 
 ## Registry (GHCR)
-- CI/ Jenkins builds and pushes images to `ghcr.io/<repo>/xdp47-{control|agent|demoapp}:<sha|tag>`.
+- CI/ Jenkins builds and pushes images to `ghcr.io/<repo-lc>/xdp47-{control|agent|demoapp}:<sha|tag>`.
 - Authenticate with `GITHUB_TOKEN` (Actions) or `GHCR_TOKEN` (Jenkins) before push.

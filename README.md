@@ -41,7 +41,7 @@ Use the dev compose described in `documentation/devops/deploy/README.md` for a l
 
 ## Configuration (key env)
 - Control: `XDP47_DB_URL`, `XDP47_AGENT_TOKEN`, `XDP47_LISTEN_ADDR`, `XDP47_SCHED_INTERVAL`, `XDP47_SCHED_GRACE`, `XDP47_SCHED_REQUIRE_OK`, `XDP47_SCHED_SKIP_OFFLINE`.
-- Agent: `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS` (comma key=val), `XDP47_AGENT_TOKEN`, `XDP47_METRICS_URL` (e.g., http://app:9090/metrics), `XDP47_STATE_DIR`.
+- Agent: `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS` (comma key=val), `XDP47_AGENT_TOKEN`, `XDP47_METRICS_URL` (e.g., http://app:9090/metrics), `XDP47_STATE_DIR`, `XDP47_DEVICE_ID` (optional override).
 
 ## Kubernetes (Helm)
 Chart: `source/deploy/helm/xdp47`. See `documentation/devops/deploy/README.md` for install flags, images, and values (control/agent/demo app, Postgres, ingress).
