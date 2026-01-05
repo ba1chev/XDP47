@@ -9,7 +9,7 @@ pipeline {
     stage('Checkout') {
       steps { checkout scm }
     }
-    stage('Lint/Test') {
+    stage('GoFmt') {
       steps {
         sh """
           cd ${WORKDIR}
@@ -19,12 +19,35 @@ pipeline {
             echo "\$FMT_DIFF"
             exit 1
           fi
+        """
+      }
+    }
+    stage('Lint') {
+      steps {
+        sh """
+          cd ${WORKDIR}
           if command -v golangci-lint >/dev/null 2>&1; then
             golangci-lint run ./...
           else
             echo "golangci-lint not installed; skipping" >&2
           fi
-          go test ./...
+        """
+      }
+    }
+    stage('Unit Tests') {
+      steps {
+        sh """
+          cd ${WORKDIR}
+          GOCACHE="${WORKDIR}/.gocache" go test ./...
+        """
+      }
+    }
+    stage('DB Migrations Check') {
+      when { expression { return env.TEST_PG_URL?.trim() } }
+      steps {
+        sh """
+          cd ${WORKDIR}
+          GOCACHE="${WORKDIR}/.gocache" TEST_PG_URL="${TEST_PG_URL}" go test ./internal/db -run TestMigrationsApply -count=1
         """
       }
     }

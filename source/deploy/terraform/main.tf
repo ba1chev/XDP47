@@ -21,6 +21,3 @@ resource "kubernetes_namespace" "xdp47" {
     }
   }
 }
-
-# (Optional) docker registry pull secret can be added later if using private registry
-# resource "kubernetes_secret" "registry" { ... }
