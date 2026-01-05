@@ -15,6 +15,13 @@ XDP47 is a lightweight control plane + agent system for staged software updates 
 4) **Start** rollout: scheduler groups devices into waves; agents pull/apply the artifact.  
 5) Observe status/wave history via UI or `/api/rollouts/{id}/runs`; abort/retry as needed.
 
+## Operations & delivery
+- DevOps home + diagram: `documentation/devops/README.md` (see `devops_flow.png` for CI/CD → GHCR → Helm → Kubernetes).
+- Deploy/Helm/local compose: `documentation/devops/deploy/README.md` and `documentation/devops/docker/README.md`.
+- CI/CD specifics: `documentation/devops/pipelines/README.md` (GitHub Actions, Jenkins).
+- Security/scanning: `documentation/devops/security/README.md`.
+- Testing flows: `documentation/devops/testing/README.md`.
+
 ## UI usage (quick tour)
 - Tokens: pages for rollouts/policies/tenants/artifacts have a “Bearer token” box. Dev token `devtoken123` has full access; otherwise use a scoped token from `/ui/tenants` (e.g., `rollouts:write`, `artifacts:write`, `policies:write`).
 - Devices: `/ui/devices` (live list, auto-refresh). No token needed for GET.
@@ -24,14 +31,8 @@ XDP47 is a lightweight control plane + agent system for staged software updates 
 - Tenants & tokens: `/ui/tenants` (create tenant; create API tokens with scopes; needs `tenants:write` / `tokens:write`).
 - System: `/ui/system` (runtime metrics from control pod; no token).
 
-## Demo stack (docker-compose)
-Starts control + Postgres + 5 agents + 5 demo apps sharing volumes for state/metrics:
-```bash
-docker compose -f source/docker/docker-compose.dev.yml build --no-cache
-docker compose -f source/docker/docker-compose.dev.yml down
-docker compose -f source/docker/docker-compose.dev.yml up -d
-```
-UI: http://127.0.0.1:8080/ui/devices and /ui/rollouts.
+## Demo stack (local)
+Use the dev compose described in `documentation/devops/deploy/README.md` for a local control + Postgres + agents + demo apps setup.
 
 ## APIs (shortlist)
 - Public GET: `/api/devices`, `/api/rollouts`, `/api/rollouts/{id}/runs`, `/api/artifacts`, `/api/policies`, `/api/tenants`, `/api/tokens`, `/healthz`.
@@ -43,22 +44,10 @@ UI: http://127.0.0.1:8080/ui/devices and /ui/rollouts.
 - Agent: `XDP47_CONTROL_URL`, `XDP47_TENANT`, `XDP47_DEVICE_LABELS` (comma key=val), `XDP47_AGENT_TOKEN`, `XDP47_METRICS_URL` (e.g., http://app:9090/metrics), `XDP47_STATE_DIR`.
 
 ## Kubernetes (Helm)
-Chart: `source/deploy/helm/xdp47`. Deploys control + agent; optional demo app sidecar:
-```bash
-helm upgrade --install xdp47 source/deploy/helm/xdp47 \
-  --set control.image=ghcr.io/your-org/xdp47-control:TAG \
-  --set agent.image=ghcr.io/your-org/xdp47-agent:TAG \
-  --set control.env.dbURL=postgres://... \
-  --set control.env.agentToken=devtoken123 \
-  --set agent.env.agentToken=devtoken123 \
-  --set demoApp.enabled=true \
-  --set agent.env.metricsURL=http://127.0.0.1:9090/metrics
-```
-Postgres can be in-cluster (default) or external via `control.env.dbURL`.
+Chart: `source/deploy/helm/xdp47`. See `documentation/devops/deploy/README.md` for install flags, images, and values (control/agent/demo app, Postgres, ingress).
 
 ## CI/CD
-- **GitHub Actions:** gofmt, golangci-lint, go test, gosec; build + Trivy scan; push control/agent/demoapp images to GHCR on `main`.
-- **Jenkinsfile:** similar pipeline (lint/test, gosec, build/scan/push); Helm deploy hook (demo app not auto-deployed by chart unless enabled).
+Pipelines, stages, and secrets are documented in `documentation/devops/pipelines/README.md` (GitHub Actions and Jenkins).
 
 ## State & metrics
 - Control state in Postgres.  
@@ -70,6 +59,4 @@ Postgres can be in-cluster (default) or external via `control.env.dbURL`.
 - Policies override scheduler defaults (require_ok, skip_offline, grace_seconds, min_success_ratio, max_failures_per_wave, abort_on_zero_eligible).
 
 ## Testing
-- `go test ./...` (unit/compilation).  
-- Shell smoke tests in `source/tests` (health, claim/heartbeat, artifacts, policies, rollouts happy/no-match/mixed, auth negative, tenants/tokens, list views).  
-- CI runs gosec with G404 excluded (intentional use of math/rand in demo paths).
+Test commands and smoke suites live in `documentation/devops/testing/README.md` (unit, migrations, API scripts).
