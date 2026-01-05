@@ -27,6 +27,10 @@ type Store struct {
 	Enabled bool
 }
 
+// IsEnabled reports whether the store is ready for use. It allows scheduler and
+// tests to treat Store as an interface without exposing fields.
+func (s *Store) IsEnabled() bool { return s != nil && s.Enabled }
+
 func Connect(ctx context.Context, url string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {

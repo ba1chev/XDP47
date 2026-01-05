@@ -11,6 +11,17 @@ import (
 	xdb "github.com/example/xdp47/internal/db"
 )
 
+// store abstracts the database operations the scheduler needs. db.Store implements
+// this interface, which keeps StartRollout testable with fakes.
+type store interface {
+	IsEnabled() bool
+	FilterDevicesBySelector(ctx context.Context, args ...any) ([]xdb.Device, error)
+	UpdateRolloutStatus(ctx context.Context, args ...any) error
+	InsertRolloutRun(ctx context.Context, args ...any) error
+	CompleteRolloutRun(ctx context.Context, runID, status string, finished time.Time) error
+	ApplyVersionChannel(ctx context.Context, deviceID, version, channel string) error
+}
+
 // Options defines scheduling behaviour for a rollout. Fields correspond to
 // configurable knobs controlling timing, gating and health checks. Zero
 // values for MinSuccessRatio and MaxFailuresPerWave disable those checks.
@@ -26,8 +37,8 @@ type Options struct {
 	AbortOnZeroEligible bool
 }
 
-func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, opt Options) error {
-	if store == nil || !store.Enabled {
+func StartRollout(ctx context.Context, store store, rollout xdb.Rollout, opt Options) error {
+	if store == nil || !store.IsEnabled() {
 		return fmt.Errorf("scheduler requires db store")
 	}
 	devs, err := store.FilterDevicesBySelector(ctx, rollout.Tenant, rollout.Selector)
@@ -60,7 +71,7 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
 		select {
 		case <-ctx.Done():
 			// rollout aborted; update status before exiting
-			if store != nil && store.Enabled {
+			if store != nil && store.IsEnabled() {
 				_ = store.UpdateRolloutStatus(context.Background(), rollout.ID, "aborted")
 			}
 			return ctx.Err()
@@ -175,7 +186,7 @@ func StartRollout(ctx context.Context, store *xdb.Store, rollout xdb.Rollout, op
 			select {
 			case <-ctx.Done():
 				// rollout aborted; update status and exit
-				if store != nil && store.Enabled {
+				if store != nil && store.IsEnabled() {
 					_ = store.UpdateRolloutStatus(context.Background(), rollout.ID, "aborted")
 				}
 				return ctx.Err()
