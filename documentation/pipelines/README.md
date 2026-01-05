@@ -7,6 +7,7 @@
 - Key env: `GO_VERSION`, `WORKDIR=source`.
 - Outputs: images tagged `ghcr.io/<repo-lc>/xdp47-{control|agent|demoapp}:<sha>`; pushed on `main`.
 - Secrets: uses default `GITHUB_TOKEN` for GHCR login in build job.
+- Deploy job: runs only on `main`; requires kubeconfig secret `KUBECONFIG_B64` (base64 kubeconfig). If not set, deploy is skipped gracefully. Runner must reach the cluster API (self-hosted if using local minikube).
 
 ## Jenkinsfile
 - Stages: gofmt/lint/test → gosec → build images → Trivy scan → push images on `main` (optional GHCR creds) → Helm deploy to K8s (`deploy/helm/xdp47`).

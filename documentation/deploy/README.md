@@ -37,6 +37,7 @@
 - Ingress: configure in `values.yaml` (`control.ingress.enabled`, class, hosts, tls).
 - Postgres: use in-cluster by default (`postgres.enabled=true`) or provide external DSN via `control.env.dbURL`.
 - Scaling: adjust `control.replicaCount` and `agent.replicaCount`; agents are stateless, control depends on Postgres.
+- CI deploy: GitHub Actions deploys only on `main` and only if `KUBECONFIG_B64` secret is set (base64 kubeconfig). If absent, deploy is skipped. For local minikube, use a self-hosted runner with network access to the cluster, set `KUBECONFIG_B64` from your kubeconfig (base64), and the deploy job will run Helm.
 
 ## Environment variables (control)
 - `XDP47_DB_URL` (required for DB mode), `XDP47_AGENT_TOKEN`, `XDP47_LISTEN_ADDR`
