@@ -17,6 +17,21 @@ env:
 jobs:
   lint-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -49,6 +64,11 @@ jobs:
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
           "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
+      - name: DB migrations check
+        working-directory: ${{ env.WORKDIR }}
+        env:
+          TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: go test ./internal/db -run TestMigrationsApply -count=1
 
   build-scan:
     needs: lint-test
