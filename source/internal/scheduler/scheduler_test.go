@@ -11,7 +11,7 @@ import (
 )
 
 type fakeStore struct {
-	storeEnabled bool
+	storeEnabled  bool
 	devs          []xdb.Device
 	statusUpdates []string
 	runs          []string
@@ -118,10 +118,10 @@ func TestStartRolloutGatingBySuccessRatio(t *testing.T) {
 		},
 	}
 	opt := Options{
-		WaveInterval:   0,
-		HeartbeatGrace: time.Minute,
-		RequireOK:      true,
-		SkipOffline:    false,
+		WaveInterval:    0,
+		HeartbeatGrace:  time.Minute,
+		RequireOK:       true,
+		SkipOffline:     false,
 		MinSuccessRatio: 0.6,
 	}
 	ro := xdb.Rollout{ID: "ro3", Tenant: "t1", Selector: map[string]string{}, Waves: 1, Artifact: "a1", Channel: "prod"}
@@ -141,7 +141,7 @@ func TestStartRolloutGatingBySuccessRatio(t *testing.T) {
 func TestStartRolloutRespectsAbortOnZeroEligiblePerWave(t *testing.T) {
 	store := &fakeStore{
 		storeEnabled: true,
-		devs: []xdb.Device{}, // no devices at all
+		devs:         []xdb.Device{}, // no devices at all
 	}
 	ro := xdb.Rollout{ID: "ro4", Tenant: "t1", Selector: map[string]string{}, Waves: 2}
 	err := StartRollout(context.Background(), store, ro, Options{AbortOnZeroEligible: true})
@@ -157,7 +157,7 @@ func TestStartRolloutStopOnContextCancel(t *testing.T) {
 	now := time.Now().UTC()
 	store := &fakeStore{
 		storeEnabled: true,
-		devs: []xdb.Device{{ID: "d1", LastSeen: now, Status: "ok"}},
+		devs:         []xdb.Device{{ID: "d1", LastSeen: now, Status: "ok"}},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
