@@ -2,13 +2,17 @@
 
 ## GitHub Actions (`.github/workflows/ci.yml`)
 - Triggers: PRs and pushes to `main`.
-- Stages: gofmt → golangci-lint → go test → gosec (G404 excluded) → migrations check (Postgres service) → build 3 Docker images → Trivy scan (CRITICAL) → push images on `main`.
+- Stages: gofmt → golangci-lint → go test → gosec (G404 excluded) → DB migrations check (Postgres service) → build 3 Docker images → Trivy scan (CRITICAL) → push images on `main`.
 - Services: Postgres 16 for migration test (env `TEST_PG_URL`).
 - Key env: `GO_VERSION`, `WORKDIR=source`.
+- Outputs: images tagged `ghcr.io/<repo-lc>/xdp47-{control|agent|demoapp}:<sha>`; pushed on `main`.
+- Secrets: uses default `GITHUB_TOKEN` for GHCR login in build job.
 
 ## Jenkinsfile
 - Stages: gofmt/lint/test → gosec → build images → Trivy scan → push images on `main` (optional GHCR creds) → Helm deploy to K8s (`deploy/helm/xdp47`).
 - Env: `GO_VERSION=1.23`, `WORKDIR=source`, `IMAGE_REPO`.
+- Secrets: `GHCR_TOKEN`/`GHCR_USERNAME` optional for push.
+- Deploy: `helm upgrade --install xdp47 ...` to namespace `xdp47`, waits 5m.
 
 ## Local runs
 - Quick checks: `cd source && gofmt -l .` and `GOCACHE=$PWD/.gocache go test ./...`.
@@ -16,3 +20,4 @@
 - Lint: `golangci-lint run ./...` (if installed).
 - SAST: `gosec -exclude=G404 ./...`.
 - Image build: `docker build -f docker/control/Dockerfile -t xdp47-control:dev source` (repeat for agent/app).
+- Smoke tests (requires running control): `cd source/tests && TOKEN=devtoken123 ./smoke_all.sh`.

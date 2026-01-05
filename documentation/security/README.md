@@ -14,3 +14,14 @@
 
 ## Auth & tokens
 - Control plane supports scoped API tokens; dev token bypasses scopes. Avoid committing real tokens; use `XDP47_AGENT_TOKEN` envs/Secrets in pipelines.
+
+## Secrets management
+- CI: use GitHub Actions secrets / Jenkins credentials for GHCR tokens, DB URLs, agent tokens.
+- K8s: set sensitive values via Helm `--set control.env.dbURL=... --set control.env.agentToken=...` or use sealed secrets/externally mounted configmaps/secrets.
+- Do not commit `.env` files with real credentials; use examples and docs instead.
+
+## Transport
+- HTTP endpoints default to plain HTTP; when exposed publicly use ingress/TLS termination at the edge (configure in Helm chart values).
+
+## Data validation
+- API tokens and write operations require scopes or dev token; handlers enforce method/route scopes. Keep dev token only for non-prod. tightened with scoped tokens for production. 
