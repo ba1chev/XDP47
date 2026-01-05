@@ -18,10 +18,10 @@ type fakeState struct {
 	loadAppliedVal string
 }
 
-func (f *fakeState) Load() (string, error)                 { return f.loadID, nil }
-func (f *fakeState) Save(id string) error                  { f.saveID = id; return nil }
-func (f *fakeState) LoadAppliedVersion() (string, error)   { return f.loadAppliedVal, nil }
-func (f *fakeState) SaveAppliedVersion(v string) error     { f.saveApplied = v; return nil }
+func (f *fakeState) Load() (string, error)               { return f.loadID, nil }
+func (f *fakeState) Save(id string) error                { f.saveID = id; return nil }
+func (f *fakeState) LoadAppliedVersion() (string, error) { return f.loadAppliedVal, nil }
+func (f *fakeState) SaveAppliedVersion(v string) error   { f.saveApplied = v; return nil }
 
 type fakeClient struct {
 	device          Device
