@@ -6,6 +6,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   security-events: write
@@ -75,12 +79,14 @@ jobs:
           version: v1.60.1
           working-directory: ${{ env.WORKDIR }}
           args: --timeout=5m
+      - name: Go vet
+        working-directory: ${{ env.WORKDIR }}
+        run: go vet ./...
       - name: Unit tests
         working-directory: ${{ env.WORKDIR }}
         env:
           GOCACHE: ${{ github.workspace }}/.gocache
         run: go test ./...
-
 
   validate-migrations:
     needs: detect-changes
@@ -189,7 +195,7 @@ jobs:
           ignore-unfixed: true
           scanners: vuln
 
-  integration-minikube:
+  integration-tests:
     needs: [build-images, scan-images]
     runs-on: ubuntu-latest
     steps:
@@ -226,11 +232,6 @@ jobs:
         run: |
           kubectl get pods -n xdp47
           kubectl get services -n xdp47
-
-  e2e-tests:
-    needs: integration-minikube
-    runs-on: ubuntu-latest
-    steps:
       - name: Wait for API service
         run: |
           # Wait for service to come up (simplistic example)
@@ -252,7 +253,7 @@ jobs:
           fi
 
   deploy-helm:
-    needs: [build-images, scan-images, e2e-tests]
+    needs: [build-images, scan-images, integration-tests]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
@@ -281,7 +282,7 @@ jobs:
         run: echo "KUBECONFIG_B64 not set; skipping deploy."
 
   notify:
-    needs: [deploy-helm, e2e-tests]
+    needs: [deploy-helm]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
