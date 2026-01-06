@@ -234,11 +234,12 @@ jobs:
           kubectl get services -n xdp47
       - name: Wait for control deployment
         run: |
-          deployment=$(kubectl get deploy -n xdp47 -o \
-            jsonpath='{.items[?(@.metadata.labels.app\\.kubernetes\\.io/component=="control")].metadata.name}')
-          echo "Waiting for deployment $deployment"
-          kubectl rollout status deploy/$deployment -n xdp47 --timeout=180s
-          kubectl wait --for=condition=available --timeout=180s deploy/$deployment -n xdp47
+          deployment=$(kubectl get deploy -n xdp47 \
+            -l app.kubernetes.io/component=control \
+            -o jsonpath='{.items[0].metadata.name}')
+          echo "Waiting for deployment $deployment to become available"
+          kubectl rollout status deployment/"$deployment" -n xdp47 --timeout=180s
+          kubectl wait --for=condition=available deployment/"$deployment" -n xdp47 --timeout=180s
 
       - name: Run E2E smoke test
         run: |
