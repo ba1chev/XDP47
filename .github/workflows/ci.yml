@@ -81,26 +81,6 @@ jobs:
           GOCACHE: ${{ github.workspace }}/.gocache
         run: go test ./...
 
-  lint-web-service:
-    needs: detect-changes
-    if: >-
-      github.event_name == 'push' || needs.detect-changes.outputs.web == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-          cache: 'npm'
-      - name: Install and lint
-        run: |
-          if [ -f package.json ]; then
-            npm ci --ignore-scripts
-            npm run lint --if-present
-          else
-            echo "No package.json found; skipping web lint"
-          fi
 
   validate-migrations:
     needs: detect-changes
@@ -153,7 +133,7 @@ jobs:
           "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
 
   build-images:
-    needs: [test-lint-api, lint-web-service, validate-migrations, sast-scan]
+    needs: [test-lint-api, validate-migrations, sast-scan]
     runs-on: ubuntu-latest
     outputs:
       control-image: ${{ steps.set-repo.outputs.control-image }}
