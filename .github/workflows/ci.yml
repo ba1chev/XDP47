@@ -3,7 +3,8 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -14,53 +15,49 @@ env:
   GO_VERSION: "1.23"
   WORKDIR: source
   IMAGE_NAME: ${{ github.repository }}
+  IMAGE_REPO: ghcr.io/${{ github.repository_owner }}/xdp47
 
 jobs:
-  unit-tests:
+  test-and-lint:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go-version: ["1.23"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Setup Go ${{ matrix.go-version }}
+        uses: actions/setup-go@v5
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version: ${{ matrix.go-version }}
           cache: true
-      - name: go env
+      - name: Show environment
         run: go env
-      - name: go test
-        working-directory: ${{ env.WORKDIR }}
-        env:
-          GOCACHE: ${{ github.workspace }}/.gocache
-        run: go test ./...
-
-  code-quality:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: gofmt
+      - name: Format check (gofmt)
         working-directory: ${{ env.WORKDIR }}
         run: |
           out=$(gofmt -l .)
           if [ -n "$out" ]; then
-            echo "$out"
+            echo "::error file=$out::Files require gofmt"
             exit 1
           fi
-      - name: golangci-lint
+      - name: Lint (golangci-lint)
         uses: golangci/golangci-lint-action@v6
         with:
           version: v1.60.1
           working-directory: ${{ env.WORKDIR }}
           args: --timeout=5m
-      - name: gosec (SAST)
+      - name: SAST (gosec)
         working-directory: ${{ env.WORKDIR }}
         env:
           GOSEC_EXCLUDE: G404
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
           "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
+      - name: Unit tests
+        working-directory: ${{ env.WORKDIR }}
+        env:
+          GOCACHE: ${{ github.workspace }}/.gocache
+        run: go test ./...
 
   migrations:
     runs-on: ubuntu-latest
@@ -91,12 +88,16 @@ jobs:
         run: go test ./internal/db -run TestMigrationsApply -count=1
 
   build-scan:
-    needs: [unit-tests, code-quality, migrations]
+    needs: [test-and-lint, migrations]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
       security-events: write
+    outputs:
+      control-image: ${{ steps.set-repo.outputs.control-image }}
+      agent-image: ${{ steps.set-repo.outputs.agent-image }}
+      demoapp-image: ${{ steps.set-repo.outputs.demoapp-image }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -105,53 +106,90 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Set image repo (lowercase)
-        id: repo
+      - name: Determine repository
+        id: set-repo
         run: |
-          repo="ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')/xdp47"
-          echo "repo=${repo}" >> "$GITHUB_OUTPUT"
+          lower_repo="ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+          echo "control-image=${lower_repo}/xdp47-control:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "agent-image=${lower_repo}/xdp47-agent:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "demoapp-image=${lower_repo}/xdp47-demoapp:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
       - name: Build control image
-        run: |
-          docker build -f source/docker/control/Dockerfile -t ${{ steps.repo.outputs.repo }}-control:${{ github.sha }} source
+        run: docker build -f source/docker/control/Dockerfile -t ${{ steps.set-repo.outputs.control-image }} source
       - name: Build agent image
-        run: |
-          docker build -f source/docker/agent/Dockerfile -t ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }} source
+        run: docker build -f source/docker/agent/Dockerfile -t ${{ steps.set-repo.outputs.agent-image }} source
       - name: Build demo app image
-        run: |
-          docker build -f source/docker/app/Dockerfile -t ${{ steps.repo.outputs.repo }}-demoapp:${{ github.sha }} source
-      - name: Trivy scan (control)
+        run: docker build -f source/docker/app/Dockerfile -t ${{ steps.set-repo.outputs.demoapp-image }} source
+      - name: Scan control image with Trivy
         uses: aquasecurity/trivy-action@0.24.0
         with:
-          image-ref: ${{ steps.repo.outputs.repo }}-control:${{ github.sha }}
+          image-ref: ${{ steps.set-repo.outputs.control-image }}
           severity: CRITICAL
           exit-code: "1"
           ignore-unfixed: true
           scanners: vuln
-      - name: Trivy scan (agent)
+      - name: Scan agent image with Trivy
         uses: aquasecurity/trivy-action@0.24.0
         with:
-          image-ref: ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }}
+          image-ref: ${{ steps.set-repo.outputs.agent-image }}
           severity: CRITICAL
           exit-code: "1"
           ignore-unfixed: true
           scanners: vuln
-      - name: Trivy scan (demo app)
+      - name: Scan demo app image with Trivy
         uses: aquasecurity/trivy-action@0.24.0
         with:
-          image-ref: ${{ steps.repo.outputs.repo }}-demoapp:${{ github.sha }}
+          image-ref: ${{ steps.set-repo.outputs.demoapp-image }}
           severity: CRITICAL
           exit-code: "1"
           ignore-unfixed: true
           scanners: vuln
-      - name: Push images
+      - name: Push images (main branch only)
         if: github.ref == 'refs/heads/main'
         run: |
-          docker push ${{ steps.repo.outputs.repo }}-control:${{ github.sha }}
-          docker push ${{ steps.repo.outputs.repo }}-agent:${{ github.sha }}
-          docker push ${{ steps.repo.outputs.repo }}-demoapp:${{ github.sha }}
+          docker push ${{ steps.set-repo.outputs.control-image }}
+          docker push ${{ steps.set-repo.outputs.agent-image }}
+          docker push ${{ steps.set-repo.outputs.demoapp-image }}
+
+  integration-minikube:
+    needs: [build-scan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start minikube
+        uses: medyagh/setup-minikube@v0.0.21
+        with:
+          driver: docker
+          kubernetes-version: v1.28.0
+          cpus: "3"
+          memory: "4096m"
+          addons: ingress
+          wait: true
+      - name: Build images in minikube
+        run: |
+          minikube image build -t ${{ needs.build-scan.outputs.control-image }} -f source/docker/control/Dockerfile source
+          minikube image build -t ${{ needs.build-scan.outputs.agent-image }} -f source/docker/agent/Dockerfile source
+          minikube image build -t ${{ needs.build-scan.outputs.demoapp-image }} -f source/docker/app/Dockerfile source
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.14.4
+      - name: Deploy to minikube via Helm
+        run: |
+          helm upgrade --install xdp47 source/deploy/helm/xdp47 \
+            --namespace xdp47 --create-namespace --wait --timeout 5m \
+            --set control.image=${{ needs.build-scan.outputs.control-image }} \
+            --set agent.image=${{ needs.build-scan.outputs.agent-image }} \
+            --set demoApp.image=${{ needs.build-scan.outputs.demoapp-image }} \
+            --set control.imagePullPolicy=Never \
+            --set agent.imagePullPolicy=Never \
+            --set demoApp.imagePullPolicy=Never
+      - name: Smoke test cluster
+        run: |
+          kubectl get pods -n xdp47
+          kubectl get services -n xdp47
 
   deploy-helm:
-    needs: [build-scan]
+    needs: [build-scan, integration-minikube]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
@@ -162,20 +200,19 @@ jobs:
         uses: azure/setup-helm@v4
         with:
           version: v3.14.4
-      - name: Configure kubeconfig (minikube or remote)
+      - name: Configure kubeconfig for remote cluster
         if: env.KUBECONFIG_B64 != ''
         run: |
           mkdir -p ~/.kube
           echo "${KUBECONFIG_B64}" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
-      - name: Helm upgrade/install
+      - name: Helm upgrade/install on remote
         if: env.KUBECONFIG_B64 != ''
         run: |
-          repo="ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')/xdp47"
           helm upgrade --install xdp47 source/deploy/helm/xdp47 \
             --namespace xdp47 --create-namespace --wait --timeout 5m \
-            --set control.image=${repo}-control:${GITHUB_SHA} \
-            --set agent.image=${repo}-agent:${GITHUB_SHA}
+            --set control.image=${{ needs.build-scan.outputs.control-image }} \
+            --set agent.image=${{ needs.build-scan.outputs.agent-image }}
       - name: Skip deploy (no kubeconfig secret)
         if: env.KUBECONFIG_B64 == ''
         run: echo "KUBECONFIG_B64 not set; skipping deploy."
