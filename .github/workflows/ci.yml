@@ -253,8 +253,8 @@ jobs:
           fi
           echo "Found control service: $svc"
           URL=$(minikube service --url "$svc" -n xdp47 | head -n1)
-          echo "Calling $URL/api/health"
-          http_status=$(curl -s -o /dev/null -w "%{http_code}" "$URL/api/health" || true)
+          echo "Calling $URL/healthz"
+          http_status=$(curl -s -o /dev/null -w "%{http_code}" "$URL/healthz" || true)
           if [ "$http_status" != "200" ]; then
             echo "::error ::E2E test failed, expected HTTP 200 got $http_status"
             exit 1
