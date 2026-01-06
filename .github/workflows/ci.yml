@@ -232,19 +232,16 @@ jobs:
         run: |
           kubectl get pods -n xdp47
           kubectl get services -n xdp47
-      - name: Wait for API service
+      - name: Wait for control deployment
         run: |
-          # Wait for service to come up (simplistic example)
-          for i in {1..30}; do
-            kubectl get svc -n xdp47;
-            if minikube service --url xdp47-control -n xdp47 &>/dev/null; then
-              break
-            fi
-            sleep 10
-          done
+          kubectl rollout status deploy/xdp47-control -n xdp47 --timeout=180s
+          kubectl wait --for=condition=available --timeout=180s deploy/xdp47-control -n xdp47
+
       - name: Run E2E smoke test
         run: |
-          URL=$(minikube service --url xdp47-control -n xdp47 | head -n1)
+          svc=$(kubectl get svc -n xdp47 -o jsonpath='{.items[?(@.metadata.labels.app\\.kubernetes\\.io/component=="control")].metadata.name}')
+          echo "Found control service: $svc"
+          URL=$(minikube service --url "$svc" -n xdp47 | head -n1)
           echo "Calling $URL/api/health"
           http_status=$(curl -s -o /dev/null -w "%{http_code}" "$URL/api/health" || true)
           if [ "$http_status" != "200" ]; then
