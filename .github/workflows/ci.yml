@@ -18,19 +18,48 @@ env:
   IMAGE_REPO: ghcr.io/${{ github.repository_owner }}/xdp47
 
 jobs:
-  test-and-lint:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.changes.outputs.api }}
+      web: ${{ steps.changes.outputs.web }}
+      infra: ${{ steps.changes.outputs.infra }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect modified paths
+        id: changes
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            api:
+              - 'source/**/*.go'
+              - 'go.mod'
+              - 'go.sum'
+            web:
+              - 'web/**'
+              - 'package.json'
+              - 'yarn.lock'
+            infra:
+              - 'source/docker/**'
+              - 'source/deploy/**'
+              - '.github/workflows/**'
+
+  test-lint-api:
+    needs: detect-changes
+    if: >-
+      github.event_name == 'push' || needs.detect-changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
         go-version: ["1.23"]
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Go ${{ matrix.go-version }}
+      - name: Set up Go ${{ matrix.go-version }}
         uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go-version }}
           cache: true
-      - name: Show environment
+      - name: Show Go environment
         run: go env
       - name: Format check (gofmt)
         working-directory: ${{ env.WORKDIR }}
@@ -46,20 +75,37 @@ jobs:
           version: v1.60.1
           working-directory: ${{ env.WORKDIR }}
           args: --timeout=5m
-      - name: SAST (gosec)
-        working-directory: ${{ env.WORKDIR }}
-        env:
-          GOSEC_EXCLUDE: G404
-        run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
-          "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
       - name: Unit tests
         working-directory: ${{ env.WORKDIR }}
         env:
           GOCACHE: ${{ github.workspace }}/.gocache
         run: go test ./...
 
-  migrations:
+  lint-web-service:
+    needs: detect-changes
+    if: >-
+      github.event_name == 'push' || needs.detect-changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+      - name: Install and lint
+        run: |
+          if [ -f package.json ]; then
+            npm ci --ignore-scripts
+            npm run lint --if-present
+          else
+            echo "No package.json found; skipping web lint"
+          fi
+
+  validate-migrations:
+    needs: detect-changes
+    if: >-
+      github.event_name == 'push' || needs.detect-changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -87,13 +133,28 @@ jobs:
           TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
         run: go test ./internal/db -run TestMigrationsApply -count=1
 
-  build-scan:
-    needs: [test-and-lint, migrations]
+  sast-scan:
+    needs: detect-changes
+    if: >-
+      github.event_name == 'push' || needs.detect-changes.outputs.api == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Run gosec
+        working-directory: ${{ env.WORKDIR }}
+        env:
+          GOSEC_EXCLUDE: G404
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.20.0
+          "$(go env GOPATH)/bin/gosec" -exclude="$GOSEC_EXCLUDE" ./...
+
+  build-images:
+    needs: [test-lint-api, lint-web-service, validate-migrations, sast-scan]
+    runs-on: ubuntu-latest
     outputs:
       control-image: ${{ steps.set-repo.outputs.control-image }}
       agent-image: ${{ steps.set-repo.outputs.agent-image }}
@@ -106,7 +167,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Determine repository
+      - name: Determine image tags
         id: set-repo
         run: |
           lower_repo="ghcr.io/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
@@ -119,30 +180,6 @@ jobs:
         run: docker build -f source/docker/agent/Dockerfile -t ${{ steps.set-repo.outputs.agent-image }} source
       - name: Build demo app image
         run: docker build -f source/docker/app/Dockerfile -t ${{ steps.set-repo.outputs.demoapp-image }} source
-      - name: Scan control image with Trivy
-        uses: aquasecurity/trivy-action@0.24.0
-        with:
-          image-ref: ${{ steps.set-repo.outputs.control-image }}
-          severity: CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
-          scanners: vuln
-      - name: Scan agent image with Trivy
-        uses: aquasecurity/trivy-action@0.24.0
-        with:
-          image-ref: ${{ steps.set-repo.outputs.agent-image }}
-          severity: CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
-          scanners: vuln
-      - name: Scan demo app image with Trivy
-        uses: aquasecurity/trivy-action@0.24.0
-        with:
-          image-ref: ${{ steps.set-repo.outputs.demoapp-image }}
-          severity: CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
-          scanners: vuln
       - name: Push images (main branch only)
         if: github.ref == 'refs/heads/main'
         run: |
@@ -150,8 +187,30 @@ jobs:
           docker push ${{ steps.set-repo.outputs.agent-image }}
           docker push ${{ steps.set-repo.outputs.demoapp-image }}
 
+  scan-images:
+    needs: build-images
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image:
+          - name: control-image
+            ref: ${{ needs.build-images.outputs.control-image }}
+          - name: agent-image
+            ref: ${{ needs.build-images.outputs.agent-image }}
+          - name: demoapp-image
+            ref: ${{ needs.build-images.outputs.demoapp-image }}
+    steps:
+      - name: Scan ${{ matrix.image.name }} with Trivy
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ matrix.image.ref }}
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          scanners: vuln
+
   integration-minikube:
-    needs: [build-scan]
+    needs: [build-images, scan-images]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -166,9 +225,9 @@ jobs:
           wait: true
       - name: Build images in minikube
         run: |
-          minikube image build -t ${{ needs.build-scan.outputs.control-image }} -f source/docker/control/Dockerfile source
-          minikube image build -t ${{ needs.build-scan.outputs.agent-image }} -f source/docker/agent/Dockerfile source
-          minikube image build -t ${{ needs.build-scan.outputs.demoapp-image }} -f source/docker/app/Dockerfile source
+          minikube image build -t ${{ needs.build-images.outputs.control-image }} -f source/docker/control/Dockerfile source
+          minikube image build -t ${{ needs.build-images.outputs.agent-image }} -f source/docker/agent/Dockerfile source
+          minikube image build -t ${{ needs.build-images.outputs.demoapp-image }} -f source/docker/app/Dockerfile source
       - name: Install Helm
         uses: azure/setup-helm@v4
         with:
@@ -177,9 +236,9 @@ jobs:
         run: |
           helm upgrade --install xdp47 source/deploy/helm/xdp47 \
             --namespace xdp47 --create-namespace --wait --timeout 5m \
-            --set control.image=${{ needs.build-scan.outputs.control-image }} \
-            --set agent.image=${{ needs.build-scan.outputs.agent-image }} \
-            --set demoApp.image=${{ needs.build-scan.outputs.demoapp-image }} \
+            --set control.image=${{ needs.build-images.outputs.control-image }} \
+            --set agent.image=${{ needs.build-images.outputs.agent-image }} \
+            --set demoApp.image=${{ needs.build-images.outputs.demoapp-image }} \
             --set control.imagePullPolicy=Never \
             --set agent.imagePullPolicy=Never \
             --set demoApp.imagePullPolicy=Never
@@ -188,8 +247,32 @@ jobs:
           kubectl get pods -n xdp47
           kubectl get services -n xdp47
 
+  e2e-tests:
+    needs: integration-minikube
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for API service
+        run: |
+          # Wait for service to come up (simplistic example)
+          for i in {1..30}; do
+            kubectl get svc -n xdp47;
+            if minikube service --url xdp47-control -n xdp47 &>/dev/null; then
+              break
+            fi
+            sleep 10
+          done
+      - name: Run E2E smoke test
+        run: |
+          URL=$(minikube service --url xdp47-control -n xdp47 | head -n1)
+          echo "Calling $URL/api/health"
+          http_status=$(curl -s -o /dev/null -w "%{http_code}" "$URL/api/health" || true)
+          if [ "$http_status" != "200" ]; then
+            echo "::error ::E2E test failed, expected HTTP 200 got $http_status"
+            exit 1
+          fi
+
   deploy-helm:
-    needs: [build-scan, integration-minikube]
+    needs: [build-images, scan-images, e2e-tests]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
@@ -211,8 +294,17 @@ jobs:
         run: |
           helm upgrade --install xdp47 source/deploy/helm/xdp47 \
             --namespace xdp47 --create-namespace --wait --timeout 5m \
-            --set control.image=${{ needs.build-scan.outputs.control-image }} \
-            --set agent.image=${{ needs.build-scan.outputs.agent-image }}
+            --set control.image=${{ needs.build-images.outputs.control-image }} \
+            --set agent.image=${{ needs.build-images.outputs.agent-image }}
       - name: Skip deploy (no kubeconfig secret)
         if: env.KUBECONFIG_B64 == ''
         run: echo "KUBECONFIG_B64 not set; skipping deploy."
+
+  notify:
+    needs: [deploy-helm, e2e-tests]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify of successful deployment
+        run: |
+          echo "Deployment of commit ${GITHUB_SHA} completed successfully."
