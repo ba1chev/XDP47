@@ -227,7 +227,8 @@ jobs:
             --set demoApp.image=${{ needs.build-images.outputs.demoapp-image }} \
             --set control.imagePullPolicy=Never \
             --set agent.imagePullPolicy=Never \
-            --set demoApp.imagePullPolicy=Never
+            --set demoApp.imagePullPolicy=Never \
+            --set control.service.type=NodePort
       - name: Smoke test cluster
         run: |
           kubectl get pods -n xdp47
