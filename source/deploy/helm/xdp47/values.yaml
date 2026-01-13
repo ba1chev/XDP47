@@ -4,8 +4,8 @@ control:
   resources: {}
   env:
     listenAddr: ":8080"
-    dbURL: ""                # if empty and postgres.enabled=true, chart will fill internal DSN
-    agentToken: ""           # dev token; prefer secrets
+    dbURL: ""           
+    agentToken: ""
     sched:
       interval: "10s"
       grace: "90s"
@@ -31,7 +31,7 @@ agent:
     deviceLabels: "store=demo,role=kiosk"
     agentToken: ""
     stateDir: "/var/lib/xdp47"
-    metricsURL: "" # set to http://127.0.0.1:9090/metrics when demoApp.enabled
+    metricsURL: ""
 
 postgres:
   enabled: true
@@ -40,7 +40,7 @@ postgres:
   password: postgres
   database: xdp47
   storage: 2Gi
-  dsn: "" # override DSN; if empty and enabled=true, DSN is auto-built to internal service
+  dsn: ""
 
 demoApp:
   enabled: false
