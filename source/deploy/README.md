@@ -32,6 +32,12 @@ helm upgrade --install xdp47 source/deploy/helm/xdp47 \
 Notes:
 - If `postgres.enabled=true` (default), DSN is auto-wired to the in-cluster Postgres service. Override `control.env.dbURL` to use an external DB.
 
+## Argo CD (GitOps, optional)
+- Manifests: `source/deploy/argocd/`
+- Env values: `source/deploy/helm/xdp47/values-dev.yaml` and `values-prod.yaml`
+- Set `spec.source.repoURL` in the Argo Applications to your repo URL.
+- Suggested split: Argo manages `xdp47-dev`, CI deploys `xdp47-prod`.
+
 ## Minikube quickstart (local demo)
 If you want a local cluster without managed K8s:
 ```sh

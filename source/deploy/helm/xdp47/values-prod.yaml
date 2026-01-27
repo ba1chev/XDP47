@@ -1,0 +1,21 @@
+control:
+  env:
+    agentToken: "REPLACE_ME"
+    dbURL: "REPLACE_ME"
+  ingress:
+    enabled: true
+    className: "nginx"
+    hosts:
+      - host: "xdp47.example.com"
+        path: "/"
+
+agent:
+  replicaCount: 3
+  env:
+    agentToken: "REPLACE_ME"
+
+postgres:
+  enabled: false
+
+demoApp:
+  enabled: false

@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: xdp47-dev
+  namespace: argocd
+spec:
+  project: xdp47
+  source:
+    repoURL: REPLACE_ME
+    targetRevision: main
+    path: source/deploy/helm/xdp47
+    helm:
+      valueFiles:
+        - values-dev.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: xdp47-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

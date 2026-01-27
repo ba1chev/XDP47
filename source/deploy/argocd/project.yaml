@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: xdp47
+  namespace: argocd
+spec:
+  description: XDP47 dev/prod environments
+  sourceRepos:
+    - '*'
+  destinations:
+    - namespace: xdp47-dev
+      server: https://kubernetes.default.svc
+    - namespace: xdp47-prod
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: '*'
+      kind: '*'

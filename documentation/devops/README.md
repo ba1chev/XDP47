@@ -19,6 +19,7 @@ The diagram shows the end-to-end delivery: development → GitHub Actions/Jenkin
 - `docker/` — Dockerfiles, build/push flow, compose details.
 - `db/` — schema/migrations and how to validate DB changes.
 - `cloud/` — GHCR usage and cloud K8s/Postgres pointers.
+- `argocd/` — GitOps setup for dev/prod environments (Argo CD Applications/Project).
 
 ## How to use it
 

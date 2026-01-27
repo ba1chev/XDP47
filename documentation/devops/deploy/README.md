@@ -39,6 +39,14 @@
 - Scaling: adjust `control.replicaCount` and `agent.replicaCount`; agents are stateless, control depends on Postgres.
 - CI deploy: GitHub Actions deploys only on `main` and only if `KUBECONFIG_B64` secret is set (base64 kubeconfig). If absent, deploy is skipped. For local minikube, use a self-hosted runner with network access to the cluster, set `KUBECONFIG_B64` from your kubeconfig (base64), and the deploy job will run Helm.
 
+## Argo CD (dev/prod)
+- Argo CD manifests live in `source/deploy/argocd/`.
+- Helm values overrides for environments:
+  - Dev: `source/deploy/helm/xdp47/values-dev.yaml`
+  - Prod: `source/deploy/helm/xdp47/values-prod.yaml`
+- Set `spec.source.repoURL` in the Argo Applications to your repo URL.
+- Recommendation: Argo manages `xdp47-dev` while CI deploys `xdp47-prod` to avoid drift.
+
 ## Environment variables (control)
 - `XDP47_DB_URL` (required for DB mode), `XDP47_AGENT_TOKEN`, `XDP47_LISTEN_ADDR`
 - Scheduler knobs: `XDP47_SCHED_INTERVAL`, `XDP47_SCHED_GRACE`, `XDP47_SCHED_REQUIRE_OK`, `XDP47_SCHED_SKIP_OFFLINE`

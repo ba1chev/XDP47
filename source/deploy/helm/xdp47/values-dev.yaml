@@ -1,0 +1,16 @@
+control:
+  env:
+    agentToken: "devtoken123"
+  ingress:
+    enabled: false
+
+agent:
+  replicaCount: 2
+  env:
+    agentToken: "devtoken123"
+
+postgres:
+  enabled: true
+
+demoApp:
+  enabled: true
