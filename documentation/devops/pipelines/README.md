@@ -7,13 +7,18 @@
 - Key env: `GO_VERSION`, `WORKDIR=source`.
 - Outputs: images tagged `ghcr.io/<repo-lc>/xdp47-{control|agent|demoapp}:<sha>`; pushed on `main`.
 - Secrets: uses default `GITHUB_TOKEN` for GHCR login in build job.
-- Deploy job: runs only on `main`; requires kubeconfig secret `KUBECONFIG_B64` (base64 kubeconfig). If not set, deploy is skipped gracefully. Runner must reach the cluster API (self-hosted if using local minikube).
+- Deploy job: runs only on `main`; requires kubeconfig secret `KUBECONFIG_B64` (base64 kubeconfig). If not set, deploy is skipped gracefully. Runner must reach the cluster API (self-hosted if using local minikube). Targets namespace `xdp47-prod` with `values-prod.yaml` and expects `XDP47_DB_URL` + `XDP47_AGENT_TOKEN` secrets.
 
 ## Jenkinsfile
 - Stages: gofmt/lint/test → gosec → build images → Trivy scan (CRITICAL/HIGH) → push images on `main` (optional GHCR creds) → Helm deploy to K8s (`deploy/helm/xdp47`).
 - Env: `GO_VERSION=1.23`, `WORKDIR=source`, `IMAGE_REPO`.
 - Secrets: `GHCR_TOKEN`/`GHCR_USERNAME` optional for push.
-- Deploy: `helm upgrade --install xdp47 ...` to namespace `xdp47`, waits 5m.
+- Deploy: `helm upgrade --install xdp47-prod ...` to namespace `xdp47-prod`, waits 5m. Uses `values-prod.yaml`; supply `XDP47_DB_URL` and `XDP47_AGENT_TOKEN` envs for prod.
+
+## GitHub Actions (manual CD: `.github/workflows/cd.yml`)
+- Trigger: `workflow_dispatch` with image tag input.
+- Requires secrets: `KUBECONFIG_B64`, `XDP47_DB_URL`, `XDP47_AGENT_TOKEN`.
+- Targets: `xdp47-prod` namespace, `values-prod.yaml`.
 
 ## Local runs
 - Quick checks: `cd source && gofmt -l .` and `GOCACHE=$PWD/.gocache go test ./...`.

@@ -89,13 +89,21 @@ pipeline {
       when { branch 'main' }
       steps {
         sh """
-          helm upgrade --install xdp47 ${WORKDIR}/deploy/helm/xdp47 \
-            --namespace xdp47 --create-namespace --wait --timeout 5m \
+          EXTRA_HELM_ARGS=""
+          if [ -n "\${XDP47_DB_URL}" ]; then
+            EXTRA_HELM_ARGS="\${EXTRA_HELM_ARGS} --set control.env.dbURL=\${XDP47_DB_URL}"
+          fi
+          if [ -n "\${XDP47_AGENT_TOKEN}" ]; then
+            EXTRA_HELM_ARGS="\${EXTRA_HELM_ARGS} --set control.env.agentToken=\${XDP47_AGENT_TOKEN} --set agent.env.agentToken=\${XDP47_AGENT_TOKEN}"
+          fi
+          helm upgrade --install xdp47-prod ${WORKDIR}/deploy/helm/xdp47 \
+            --namespace xdp47-prod --create-namespace --wait --timeout 5m \
+            --values ${WORKDIR}/deploy/helm/xdp47/values-prod.yaml \
             --set control.image=${IMAGE_REPO}-control:${env.BUILD_NUMBER} \
-            --set agent.image=${IMAGE_REPO}-agent:${env.BUILD_NUMBER}
+            --set agent.image=${IMAGE_REPO}-agent:${env.BUILD_NUMBER} \
+            \${EXTRA_HELM_ARGS}
         """
       }
     }
   }
 }
-

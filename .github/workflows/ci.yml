@@ -281,10 +281,14 @@ jobs:
       - name: Helm upgrade/install on remote
         if: env.KUBECONFIG_B64 != ''
         run: |
-          helm upgrade --install xdp47 source/deploy/helm/xdp47 \
-            --namespace xdp47 --create-namespace --wait --timeout 5m \
+          helm upgrade --install xdp47-prod source/deploy/helm/xdp47 \
+            --namespace xdp47-prod --create-namespace --wait --timeout 5m \
+            --values source/deploy/helm/xdp47/values-prod.yaml \
             --set control.image=${{ needs.build-images.outputs.control-image }} \
-            --set agent.image=${{ needs.build-images.outputs.agent-image }}
+            --set agent.image=${{ needs.build-images.outputs.agent-image }} \
+            --set control.env.dbURL="${{ secrets.XDP47_DB_URL }}" \
+            --set control.env.agentToken="${{ secrets.XDP47_AGENT_TOKEN }}" \
+            --set agent.env.agentToken="${{ secrets.XDP47_AGENT_TOKEN }}"
       - name: Skip deploy (no kubeconfig secret)
         if: env.KUBECONFIG_B64 == ''
         run: echo "KUBECONFIG_B64 not set; skipping deploy."

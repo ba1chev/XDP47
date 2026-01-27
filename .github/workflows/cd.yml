@@ -14,10 +14,11 @@ permissions:
 
 env:
   WORKDIR: source
-  RELEASE_NAME: xdp47
-  NAMESPACE: xdp47
+  RELEASE_NAME: xdp47-prod
+  NAMESPACE: xdp47-prod
   CONTROL_IMAGE: ghcr.io/${{ github.repository }}/xdp47-control
   AGENT_IMAGE: ghcr.io/${{ github.repository }}/xdp47-agent
+  VALUES_FILE: source/deploy/helm/xdp47/values-prod.yaml
 
 jobs:
   deploy:
@@ -29,15 +30,37 @@ jobs:
       - name: Configure kubeconfig
         run: |
           mkdir -p $HOME/.kube
-          printf "%s" "${KUBECONFIG_CONTENTS}" > $HOME/.kube/config
+          printf "%s" "${KUBECONFIG_B64}" | base64 -d > $HOME/.kube/config
         env:
-          KUBECONFIG_CONTENTS: ${{ secrets.KUBECONFIG_CONTENTS }}
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
       - name: Install Helm
         uses: azure/setup-helm@v4
+      - name: Validate required secrets
+        run: |
+          missing=0
+          if [ -z "${{ secrets.KUBECONFIG_B64 }}" ]; then
+            echo "::error ::Missing secret KUBECONFIG_B64"
+            missing=1
+          fi
+          if [ -z "${{ secrets.XDP47_DB_URL }}" ]; then
+            echo "::error ::Missing secret XDP47_DB_URL"
+            missing=1
+          fi
+          if [ -z "${{ secrets.XDP47_AGENT_TOKEN }}" ]; then
+            echo "::error ::Missing secret XDP47_AGENT_TOKEN"
+            missing=1
+          fi
+          if [ "$missing" -eq 1 ]; then
+            exit 1
+          fi
       - name: Helm upgrade/install
         run: |
           helm upgrade --install $RELEASE_NAME $WORKDIR/deploy/helm/xdp47 \
             --namespace $NAMESPACE --create-namespace --wait --timeout 5m \
+            --values $VALUES_FILE \
             --set control.image=${CONTROL_IMAGE}:${{ github.event.inputs.release }} \
             --set agent.image=${AGENT_IMAGE}:${{ github.event.inputs.release }} \
+            --set control.env.dbURL="${{ secrets.XDP47_DB_URL }}" \
+            --set control.env.agentToken="${{ secrets.XDP47_AGENT_TOKEN }}" \
+            --set agent.env.agentToken="${{ secrets.XDP47_AGENT_TOKEN }}" \
             ${EXTRA_VALUES:-}
