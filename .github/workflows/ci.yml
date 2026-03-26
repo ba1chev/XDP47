@@ -37,9 +37,10 @@ jobs:
           filters: |
             api:
               - 'source/**/*.go'
-              - 'go.mod'
-              - 'go.sum'
+              - 'source/go.mod'
+              - 'source/go.sum'
             web:
+              - 'source/cmd/xdp47-control/web/**'
               - 'web/**'
               - 'package.json'
               - 'yarn.lock'
