@@ -167,6 +167,32 @@ jobs:
         run: docker build -f source/docker/agent/Dockerfile -t ${{ steps.set-repo.outputs.agent-image }} source
       - name: Build demo app image
         run: docker build -f source/docker/app/Dockerfile -t ${{ steps.set-repo.outputs.demoapp-image }} source
+      # Scan on the same runner as docker build. Separate jobs cannot see local
+      # images; PR workflows do not push to GHCR, so registry pull would 404.
+      - name: Trivy scan control image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: ${{ steps.set-repo.outputs.control-image }}
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          scanners: vuln
+      - name: Trivy scan agent image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: ${{ steps.set-repo.outputs.agent-image }}
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          scanners: vuln
+      - name: Trivy scan demoapp image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: ${{ steps.set-repo.outputs.demoapp-image }}
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          scanners: vuln
       - name: Push images (main branch only)
         if: github.ref == 'refs/heads/main'
         run: |
@@ -174,30 +200,8 @@ jobs:
           docker push ${{ steps.set-repo.outputs.agent-image }}
           docker push ${{ steps.set-repo.outputs.demoapp-image }}
 
-  scan-images:
-    needs: build-images
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        image:
-          - name: control-image
-            ref: ${{ needs.build-images.outputs.control-image }}
-          - name: agent-image
-            ref: ${{ needs.build-images.outputs.agent-image }}
-          - name: demoapp-image
-            ref: ${{ needs.build-images.outputs.demoapp-image }}
-    steps:
-      - name: Scan ${{ matrix.image.name }} with Trivy
-        uses: aquasecurity/trivy-action@v0.35.0
-        with:
-          image-ref: ${{ matrix.image.ref }}
-          severity: CRITICAL
-          exit-code: '1'
-          ignore-unfixed: true
-          scanners: vuln
-
   integration-tests:
-    needs: [build-images, scan-images]
+    needs: [build-images]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -262,7 +266,7 @@ jobs:
           fi
 
   deploy-helm:
-    needs: [build-images, scan-images, integration-tests]
+    needs: [build-images, integration-tests]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
