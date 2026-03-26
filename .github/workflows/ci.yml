@@ -188,7 +188,7 @@ jobs:
             ref: ${{ needs.build-images.outputs.demoapp-image }}
     steps:
       - name: Scan ${{ matrix.image.name }} with Trivy
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: ${{ matrix.image.ref }}
           severity: CRITICAL
