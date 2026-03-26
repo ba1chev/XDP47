@@ -1,7 +1,7 @@
 pipeline {
   agent any
   environment {
-    GO_VERSION = "1.23"
+    GO_VERSION = "1.24.13"
     WORKDIR    = "source"
     IMAGE_REPO = "ghcr.io/${env.GITHUB_REPO ?: 'example/xdp47'}"
   }

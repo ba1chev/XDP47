@@ -69,6 +69,9 @@ func (s *RolloutService) Start(ctx context.Context, id string) (context.CancelFu
 	opt := s.DefaultOpts
 	if ro.PolicyID != "" && s.Policies != nil {
 		if p, err := s.Policies.GetPolicy(ctx, ro.PolicyID); err == nil {
+			if p.Tenant != "" && p.Tenant != ro.Tenant {
+				return nil, fmt.Errorf("policy belongs to tenant %q, rollout is for %q", p.Tenant, ro.Tenant)
+			}
 			opt.RequireOK = p.RequireOK
 			opt.SkipOffline = p.SkipOffline
 			opt.HeartbeatGrace = time.Duration(p.GraceSeconds) * time.Second
@@ -118,7 +121,11 @@ func (s *RolloutService) Simulate(ctx context.Context, id string, waves int) ([]
 	if waves <= 0 {
 		waves = 1
 	}
-	list, err := s.Devices.ListDevices(ctx)
+	ro, err := s.Rollouts.GetRollout(ctx, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	list, err := s.Devices.FilterDevicesBySelector(ctx, ro.Tenant, ro.Selector)
 	if err != nil {
 		return nil, 0, err
 	}

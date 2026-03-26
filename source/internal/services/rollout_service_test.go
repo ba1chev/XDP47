@@ -70,6 +70,34 @@ func TestRolloutServiceCreateAppliesDefaultsAndPersists(t *testing.T) {
 	}
 }
 
+func TestRolloutServiceStartRejectsPolicyFromOtherTenant(t *testing.T) {
+	repo := memory.New()
+	pol := domain.Policy{
+		ID:        "pol-other",
+		Tenant:    "t2",
+		Name:      "foreign",
+		CreatedAt: time.Now(),
+	}
+	if err := repo.CreatePolicy(context.Background(), pol); err != nil {
+		t.Fatal(err)
+	}
+	ro := domain.Rollout{
+		ID:        "ro-bad-pol",
+		Tenant:    "t1",
+		PolicyID:  pol.ID,
+		Status:    "draft",
+		CreatedAt: time.Now(),
+	}
+	if err := repo.CreateRollout(context.Background(), ro); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewRolloutService(repo, repo, repo, NopScheduler{}, &fakeClock{}, fakeIDGen{id: "x"}, nopLogger{}, domain.SchedulerOptions{})
+	_, err := svc.Start(context.Background(), ro.ID)
+	if err == nil {
+		t.Fatal("expected error when policy tenant differs from rollout tenant")
+	}
+}
+
 func TestRolloutServiceStartPassesPolicyOverrides(t *testing.T) {
 	repo := memory.New()
 	pol := domain.Policy{
@@ -183,6 +211,17 @@ func TestRolloutServiceSimulateReturnsAllDevices(t *testing.T) {
 			t.Fatalf("seed device %s: %v", id, err)
 		}
 	}
+	ro := domain.Rollout{
+		ID:        "ro-3",
+		Tenant:    "t1",
+		Selector:  map[string]string{},
+		Waves:     3,
+		Status:    "draft",
+		CreatedAt: clk.now,
+	}
+	if err := repo.CreateRollout(context.Background(), ro); err != nil {
+		t.Fatalf("seed rollout: %v", err)
+	}
 
 	plan, total, err := svc.Simulate(context.Background(), "ro-3", 3)
 	if err != nil {
@@ -207,5 +246,64 @@ func TestRolloutServiceSimulateReturnsAllDevices(t *testing.T) {
 		if gotIDs[i] != ids[i] {
 			t.Fatalf("expected device %s in plan, got %s", ids[i], gotIDs[i])
 		}
+	}
+}
+
+func TestRolloutServiceSimulateUsesTenantAndSelector(t *testing.T) {
+	repo := memory.New()
+	clk := &fakeClock{now: time.Date(2024, 11, 5, 8, 0, 0, 0, time.UTC)}
+	svc := NewRolloutService(repo, repo, repo, NopScheduler{}, clk, fakeIDGen{id: "ro-sel"}, nopLogger{}, domain.SchedulerOptions{})
+
+	if err := repo.UpsertDevice(context.Background(), domain.Device{
+		ID: "d-match", Tenant: "t1", Labels: map[string]string{"role": "kiosk"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpsertDevice(context.Background(), domain.Device{
+		ID: "d-wrong-label", Tenant: "t1", Labels: map[string]string{"role": "server"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpsertDevice(context.Background(), domain.Device{
+		ID: "d-other-tenant", Tenant: "t2", Labels: map[string]string{"role": "kiosk"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ro := domain.Rollout{
+		ID:        "ro-sel",
+		Tenant:    "t1",
+		Selector:  map[string]string{"role": "kiosk"},
+		Waves:     1,
+		Status:    "draft",
+		CreatedAt: clk.now,
+	}
+	if err := repo.CreateRollout(context.Background(), ro); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, total, err := svc.Simulate(context.Background(), "ro-sel", 2)
+	if err != nil {
+		t.Fatalf("simulate: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("expected total 1 matching device, got %d", total)
+	}
+	if len(plan) != 2 || len(plan[0].DeviceIDs) != 1 || plan[0].DeviceIDs[0] != "d-match" {
+		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	if len(plan[1].DeviceIDs) != 0 {
+		t.Fatalf("second wave should be empty, got %+v", plan[1].DeviceIDs)
+	}
+}
+
+func TestRolloutServiceSimulateUnknownRollout(t *testing.T) {
+	repo := memory.New()
+	clk := &fakeClock{now: time.Date(2024, 11, 5, 8, 0, 0, 0, time.UTC)}
+	svc := NewRolloutService(repo, repo, repo, NopScheduler{}, clk, fakeIDGen{id: "ro-x"}, nopLogger{}, domain.SchedulerOptions{})
+
+	_, _, err := svc.Simulate(context.Background(), "missing", 1)
+	if err == nil {
+		t.Fatal("expected error for unknown rollout id")
 	}
 }
